@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import DataError, IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, InterfaceError, OperationalError
 from support import BILLING, make_log
 
 from observability.adapters.outbound.persistence.database_error_translation import (
@@ -70,6 +70,14 @@ def make_repository(session: FakeSession) -> SqlAlchemyLogBatchesRepository:
 )
 def test_the_database_errors_are_classified(error: BaseException, expected: type) -> None:
     assert isinstance(translate_database_error(error), expected)
+
+
+def test_a_data_error_that_only_the_sqlstate_identifies_is_rejected() -> None:
+    driver_error = Exception("invalid byte sequence")
+    driver_error.sqlstate = "22021"  # type: ignore[attr-defined]
+    error = DBAPIError("insert", {}, driver_error)
+
+    assert isinstance(translate_database_error(error), StorageRejectedError)
 
 
 def test_the_message_of_the_database_is_not_kept() -> None:
