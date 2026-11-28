@@ -52,8 +52,10 @@ async def until(condition: Callable[[], Awaitable[bool]], seconds: float = 20) -
 
 
 async def messages_in(channel: AbstractChannel, name: str) -> int:
+    # A robust channel returns the queue it already knows, with the count of its first declaration,
+    # so the queue is asked again.
     queue = await channel.declare_queue(name, passive=True)
-    return int(queue.declaration_result.message_count)
+    return int((await queue.declare()).message_count)
 
 
 async def publish_to_the_queue(channel: AbstractChannel, body: bytes) -> None:
