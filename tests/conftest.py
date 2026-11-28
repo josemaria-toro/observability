@@ -1,17 +1,23 @@
 """Fixtures of the integration and e2e tests: a real RabbitMQ with its accounts and topology."""
 
+import asyncio
 import os
+import signal
+import socket
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import grpc
 import pytest
 from aio_pika import connect_robust
 from aio_pika.abc import AbstractChannel, AbstractRobustConnection
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+
+from observability.adapters.common.messaging.rabbit_mq_topology import QUEUE_NAME
 
 DEFINITIONS = Path(__file__).parents[1] / "deploy" / "rabbitmq" / "definitions.json"
 DEFINITIONS_IN_CONTAINER = "/etc/rabbitmq/definitions.json"
@@ -203,3 +209,64 @@ def run_alembic(migration_url: str, *arguments: str) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+async def _stop(process: asyncio.subprocess.Process, name: str) -> None:
+    if process.returncode is None:
+        process.send_signal(signal.SIGTERM)
+    returncode = await asyncio.wait_for(process.wait(), timeout=30)
+    assert returncode == 0, f"{name} must stop cleanly on SIGTERM"
+
+
+@pytest.fixture
+async def platform(provisioning_url: str, execution_url: str) -> AsyncIterator[str]:
+    """Start the ingestion API with its two broker accounts, and stop it with SIGTERM at the end."""
+    address = f"127.0.0.1:{_free_port()}"
+    environment = {
+        **os.environ,
+        "APP_RABBITMQ_URL": execution_url,
+        "APP_RABBITMQ_PROVISIONING_URL": provisioning_url,
+        "APP_INGESTION_LISTEN_ADDRESS": address,
+    }
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "observability", env=environment
+    )
+    try:
+        async with grpc.aio.insecure_channel(address) as probe:
+            await asyncio.wait_for(probe.channel_ready(), timeout=30)
+        yield address
+    finally:
+        await _stop(process, "the ingestion API")
+
+
+@pytest.fixture
+async def worker(
+    provisioning_url: str, execution_url: str, database: Database, channel: AbstractChannel
+) -> AsyncIterator[asyncio.subprocess.Process]:
+    """Start the worker with its accounts, wait until it consumes, and stop it with SIGTERM."""
+    environment = {
+        **os.environ,
+        "APP_RABBITMQ_URL": execution_url,
+        "APP_RABBITMQ_PROVISIONING_URL": provisioning_url,
+        "APP_DATABASE_URL": database.url(WORKER),
+        "APP_PERSISTENCE_RETRY_DELAYS_SECONDS": "1,2",
+    }
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "observability.worker_bootstrap", env=environment
+    )
+    try:
+        async with asyncio.timeout(60):
+            while True:
+                queue = await channel.declare_queue(QUEUE_NAME, passive=True)
+                if queue.declaration_result.consumer_count >= 1:
+                    break
+                await asyncio.sleep(0.2)
+        yield process
+    finally:
+        await _stop(process, "the worker")

@@ -5,6 +5,7 @@ import logging
 import signal
 
 from aio_pika import connect_robust
+from pydantic import ValidationError
 
 from observability.adapters.common.messaging.rabbit_mq_topology import (
     EXCHANGE_NAME,
@@ -29,6 +30,7 @@ from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
 from observability.application.commands.ingest_logs.ingest_logs_use_case import IngestLogsUseCase
 from observability.application.ports.discarded_logs_service import DiscardedLogsService
 from observability.settings import Settings
+from observability.settings_error_message import describe_settings_error
 
 _logger = logging.getLogger(__name__)
 _SHUTDOWN_GRACE_SECONDS = 5
@@ -87,6 +89,10 @@ def main() -> None:
     """Start the ingestion server, with the configuration of the environment."""
     logging.basicConfig(level=logging.INFO)
     try:
-        asyncio.run(serve(Settings()))
+        settings = Settings()
+    except ValidationError as error:
+        raise SystemExit(describe_settings_error(error)) from None
+    try:
+        asyncio.run(serve(settings))
     except TopologyNotDeclaredError as error:
         raise SystemExit(str(error)) from error

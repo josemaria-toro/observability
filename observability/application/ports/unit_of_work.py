@@ -9,8 +9,6 @@ from observability.application.ports.log_batches_repository import LogBatchesRep
 class UnitOfWork(Protocol):
     """One transaction: what is added is stored only if it is committed."""
 
-    log_batches: LogBatchesRepository
-
     async def __aenter__(self) -> Self:
         """Start the transaction."""
         ...
@@ -22,6 +20,11 @@ class UnitOfWork(Protocol):
         traceback: TracebackType | None,
     ) -> None:
         """End the transaction, discarding what was not committed."""
+
+    @property
+    def log_batches(self) -> LogBatchesRepository:
+        """The repository of the batches, which adds to this transaction."""
+        ...
 
     async def commit(self) -> None:
         """Store what was added.

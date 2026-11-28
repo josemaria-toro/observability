@@ -42,9 +42,9 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 
 ## 7. The worker process
 
-- [ ] 7.1 Implement the composition root of the worker and its entry point `observability-worker` in `[project.scripts]`: provisioning connection that declares and closes, execution connection, a pool of the size of the prefetch, and the handling of `SIGTERM` and `SIGINT`. Verify with `uv run observability-worker` that it fails with a clear message when the configuration is missing.
-- [ ] 7.2 Cover the worker accounts of RabbitMQ with integration tests of "Execution account without permission to create" and "The provisioning account cannot be used", and "The database is back when the message returns" with a delay of one second.
-- [ ] 7.3 Add the end-to-end test that starts the API and the worker as processes, sends a batch through gRPC, and reads the batch and its logs from the database, and that covers "Store the logs of a message" and "Termination signal while processing" with a real `SIGTERM`.
+- [x] 7.1 Implement the composition root of the worker and its entry point `observability-worker` in `[project.scripts]`: provisioning connection that declares and closes, execution connection, a pool of the size of the prefetch, and the handling of `SIGTERM` and `SIGINT`. Verify with `uv run observability-worker` that it fails with a clear message when the configuration is missing.
+- [x] 7.2 Cover the worker accounts of RabbitMQ with integration tests of "Execution account without permission to create" and "The provisioning account cannot be used", and "The database is back when the message returns" with a delay of one second.
+- [x] 7.3 Add the end-to-end test that starts the API and the worker as processes, sends a batch through gRPC, and reads the batch and its logs from the database, and that covers "Store the logs of a message" and "Termination signal while processing" with a real `SIGTERM`.
 
 ## 8. Documentation
 
