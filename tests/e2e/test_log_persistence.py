@@ -96,7 +96,7 @@ async def test_termination_signal_while_processing(
     async def every_message_is_accounted_for() -> bool:
         stored = await scalar(migrator, "SELECT count(*) FROM log_batches")
         queue = await channel.declare_queue(QUEUE_NAME, passive=True)
-        return stored + int(queue.declaration_result.message_count) == batches
+        return stored + int((await queue.declare()).message_count) == batches
 
     # A message is either stored or still in the queue: the worker finished what it had started.
     await until(every_message_is_accounted_for)
