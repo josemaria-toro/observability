@@ -1,0 +1,285 @@
+name: branching
+
+# Automated verification of the branching guide (.harness/guides/branching.md, section 8).
+# Make the "branching" gate job a required status check in the branch ruleset (guide, section 4).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main, "release/**"]
+  push:
+    branches: ["release/**"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branching-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Branch name, PR title (Conventional Commits), title/branch coherence and PR target (sections 2, 3, 5).
+  pr-title-and-branch:
+    name: branch name and PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check branch name, PR title and target
+        env:
+          # Untrusted values go through the environment, never interpolated into the script.
+          HEAD_BRANCH: ${{ github.head_ref }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -uo pipefail
+          fail=0
+          err() { echo "::error::$*"; fail=1; }
+
+          V='(0|[1-9][0-9]*)'
+          branch_re="^(feature|bug|chore|hotfix)/[a-z0-9]+(-[a-z0-9]+)*(-rel-$V\.$V\.$V|-main)?$"
+          header_re='^(feat|fix|perf|refactor|docs|test|ci|build|style|chore|revert)(\([a-z0-9._/-]+\))?(!)?: [^[:space:]](.*[^.[:space:]])?$'
+
+          # Branch name (section 2)
+          (( ${#HEAD_BRANCH} <= 60 )) || err "branch '$HEAD_BRANCH' has ${#HEAD_BRANCH} characters, the maximum is 60"
+          [[ $HEAD_BRANCH =~ $branch_re ]] || err "branch '$HEAD_BRANCH' must be '<feature|bug|chore|hotfix>/<kebab-case>' (optional suffix -rel-X.Y.Z or -main)"
+
+          # PR title (section 3)
+          title_type=""
+          (( ${#PR_TITLE} <= 72 )) || err "the PR title has ${#PR_TITLE} characters, the maximum is 72"
+          if [[ $PR_TITLE =~ $header_re ]]; then
+            title_type=${PR_TITLE%%[(!:]*}
+            summary=${PR_TITLE#*: }
+            [[ $summary =~ ^[A-Z] ]] && err "the PR title summary must start in lowercase"
+          else
+            err "the PR title must be '<type>(<scope>)!: <summary>' (Conventional Commits), lowercase, no trailing period"
+          fi
+
+          # Coherence between branch type and title type (section 3)
+          kind=${HEAD_BRANCH%%/*}
+          case $kind in
+            feature) allowed="feat" ;;
+            bug|hotfix) allowed="fix perf" ;;
+            chore) allowed="chore refactor docs test ci build style perf" ;;
+            *) allowed="" ;;
+          esac
+          if [[ -n $title_type && -n $allowed && " $allowed " != *" $title_type "* ]]; then
+            err "a $kind/* branch needs a PR title of type: $allowed (found '$title_type')"
+          fi
+
+          # Target rules (sections 1 and 5)
+          rel_version=""
+          [[ $HEAD_BRANCH =~ -rel-([0-9]+\.[0-9]+\.[0-9]+)$ ]] && rel_version=${BASH_REMATCH[1]}
+          main_suffix=false
+          [[ $HEAD_BRANCH == *-main ]] && main_suffix=true
+          breaking=false
+          [[ $PR_TITLE =~ ^[a-z]+(\([^\)]*\))?! ]] && breaking=true
+
+          if [[ $BASE_BRANCH == main ]]; then
+            [[ -n $rel_version ]] && err "'$HEAD_BRANCH' is a backport branch (-rel-*): it targets a release/* branch, not main"
+            [[ $kind == hotfix && $main_suffix == false ]] && err "a hotfix targets the open release; only hotfix/...-main targets main"
+          elif [[ $BASE_BRANCH =~ ^release/([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            base_version=${BASH_REMATCH[1]}
+            [[ $kind == feature ]] && err "feature/* cannot target a release: features never enter a release"
+            [[ $main_suffix == true ]] && err "'$HEAD_BRANCH' (-main) re-integrates a change into main; it cannot target $BASE_BRANCH"
+            [[ $breaking == true ]] && err "a breaking change (!) only enters main, never a release"
+            if [[ $kind == bug || $kind == chore ]] && [[ -z $rel_version ]]; then
+              err "a $kind/* branch targeting $BASE_BRANCH must be named '$HEAD_BRANCH-rel-$base_version'"
+            fi
+            [[ -n $rel_version && $rel_version != "$base_version" ]] && err "the suffix -rel-$rel_version does not match the target release $base_version"
+          else
+            err "PRs target main or release/<major>.<minor>.<revision>, not '$BASE_BRANCH'"
+          fi
+          exit $fail
+
+  # Every commit of the PR follows Conventional Commits, not only the squash title (section 3).
+  commits:
+    name: commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: wagoid/commitlint-github-action@v6
+        with:
+          configFile: commitlint.config.mjs
+          commitDepth: ${{ github.event.pull_request.commits }}
+
+  # Nothing is attributed to an AI tool (CLAUDE.md).
+  no-ai-attribution:
+    name: no AI attribution
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Reject AI attribution in commits and in the PR
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          pattern='(co-authored-by:.*(claude|anthropic|copilot|chatgpt|openai|gemini|codex|cursor))|(generated (with|by).*(claude|copilot|chatgpt|gemini|codex|cursor|ai))|(🤖 generated)'
+          fail=0
+          if git log --format=%B "$BASE_SHA..$HEAD_SHA" | grep -qiE "$pattern"; then
+            echo "::error::a commit message attributes the work to an AI tool: remove the attribution line"
+            fail=1
+          fi
+          if printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -qiE "$pattern"; then
+            echo "::error::the PR title or description attributes the work to an AI tool: remove the attribution line"
+            fail=1
+          fi
+          exit $fail
+
+  # PR to a release: open release, fix/perf/ci/build/docs only, cherry-pick -x from main (section 5.2).
+  backport:
+    name: backport to release
+    if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'release/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Check the backport
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          fail=0
+          err() { echo "::error::$*"; fail=1; }
+
+          [[ $BASE_BRANCH =~ ^release/([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { err "'$BASE_BRANCH' is not a release branch"; exit 1; }
+          final_tag="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          if git rev-parse -q --verify "refs/tags/$final_tag" > /dev/null; then
+            err "release $BASE_BRANCH is frozen (tag $final_tag exists): it accepts no more commits or PRs"
+          fi
+
+          hotfix=false
+          [[ $HEAD_BRANCH == hotfix/* ]] && hotfix=true
+          type_re='^(fix|perf|ci|build|docs)(\([a-z0-9._/-]+\))?: '
+
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            short=${sha:0:8}
+            message=$(git log -1 --format=%B "$sha")
+            header=$(head -n 1 <<< "$message")
+            [[ $header =~ $type_re ]] || err "commit $short: only fix, perf, ci, build or docs commits enter a release ('$header')"
+            [[ $header =~ ^[a-z]+(\([^\)]*\))?! ]] && err "commit $short: breaking changes only enter main"
+            grep -qE '^BREAKING[ -]CHANGE:' <<< "$message" && err "commit $short: breaking changes only enter main"
+
+            # Only the corrective effect on openspec/specs/ is backported, never the artifacts of the change.
+            while IFS= read -r path; do
+              [[ $path == openspec/specs/* ]] || err "commit $short: '$path' cannot enter a release (only openspec/specs/ may be backported)"
+            done < <(git show --no-renames --name-only --format= "$sha" | grep '^openspec/' || true)
+
+            [[ $hotfix == true ]] && continue
+            origin=$(grep -oE '\(cherry picked from commit [0-9a-f]{7,40}\)' <<< "$message" | grep -oE '[0-9a-f]{7,40}' | head -n 1 || true)
+            if [[ -z $origin ]]; then
+              err "commit $short: missing the '(cherry picked from commit <sha>)' line: use 'git cherry-pick -x'"
+            elif ! git cat-file -e "$origin^{commit}" 2> /dev/null; then
+              err "commit $short: the original commit $origin is unknown to the repository"
+            elif ! git merge-base --is-ancestor "$origin" origin/main; then
+              err "commit $short: the original commit $origin is not on main (main first)"
+            fi
+          done
+          exit $fail
+
+  # Release branch: name, origin, lineage and a single open release per line (sections 1, 6).
+  release-branch:
+    name: release branch
+    if: >-
+      (github.event_name == 'pull_request' && startsWith(github.base_ref, 'release/')) ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the release branch
+        env:
+          RELEASE_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          set -uo pipefail
+          fail=0
+          err() { echo "::error::$*"; fail=1; }
+
+          V='(0|[1-9][0-9]*)'
+          [[ $RELEASE_BRANCH =~ ^release/$V\.$V\.$V$ ]] || { err "'$RELEASE_BRANCH' must match release/<major>.<minor>.<revision> (no v prefix, no suffixes)"; exit 1; }
+          major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}; revision=${BASH_REMATCH[3]}
+          ref="origin/$RELEASE_BRANCH"
+
+          if (( revision == 0 )); then
+            git merge-base origin/main "$ref" > /dev/null || err "$RELEASE_BRANCH must be created from main"
+          else
+            previous="v$major.$minor.$((revision - 1))"
+            if ! git rev-parse -q --verify "refs/tags/$previous" > /dev/null; then
+              err "$RELEASE_BRANCH needs the published tag $previous: a revision is cut from the previous release"
+            elif ! git merge-base --is-ancestor "$previous" "$ref"; then
+              err "$RELEASE_BRANCH must be created from the previous release: it does not contain $previous"
+            fi
+          fi
+
+          open=()
+          while read -r name; do
+            if [[ $name =~ ^origin/release/$major\.$minor\.([0-9]+)$ ]]; then
+              git rev-parse -q --verify "refs/tags/v$major.$minor.${BASH_REMATCH[1]}" > /dev/null || open+=("$name")
+            fi
+          done < <(git for-each-ref --format='%(refname:short)' refs/remotes/origin/release/)
+          (( ${#open[@]} <= 1 )) || err "line $major.$minor has more than one open release: ${open[*]}"
+          exit $fail
+
+  # The tag is created on the matching release branch and is well formed (section 6).
+  release-tag:
+    name: release tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the release tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          fail=0
+          err() { echo "::error::$*"; fail=1; }
+
+          V='(0|[1-9][0-9]*)'
+          [[ $TAG =~ ^v$V\.$V\.$V(-rc\.[1-9][0-9]*)?$ ]] || { err "tag '$TAG' must be v<major>.<minor>.<revision>[-rc.<n>]"; exit 1; }
+          version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          candidate=${BASH_REMATCH[4]:-}
+          branch="origin/release/$version"
+
+          git rev-parse -q --verify "refs/remotes/$branch" > /dev/null || { err "tag $TAG needs the branch release/$version: tags are created on the release branch, never on main"; exit 1; }
+          commit=$(git rev-parse "$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" "$branch" || err "tag $TAG does not point to a commit of release/$version"
+          if [[ -z $candidate ]]; then
+            [[ $commit == "$(git rev-parse "$branch")" ]] || err "final tag $TAG must point to the tip of release/$version"
+          elif git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            err "release/$version is frozen (v$version exists): no more candidates can be tagged"
+          fi
+          [[ $(git cat-file -t "refs/tags/$TAG") == tag ]] || echo "::warning::tag $TAG is lightweight; release tags SHOULD be annotated and signed (git tag -a -s)"
+          exit $fail
+
+  # One stable name for the ruleset: it fails if any job failed (skipped jobs do not count).
+  gate:
+    name: branching
+    if: always()
+    needs: [pr-title-and-branch, commits, no-ai-attribution, backport, release-branch, release-tag]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate the jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then exit 1; fi

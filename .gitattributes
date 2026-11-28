@@ -1,0 +1,3 @@
+# Finalized guides are hashed byte by byte: keep LF endings on every platform.
+.harness/guides/*.md text eol=lf
+.harness/guides/*.sha256 text eol=lf

@@ -1,0 +1,12 @@
+# Markdown style for the project documentation (documentation guide, section 13).
+config:
+  default: true
+  MD013: false # line length: prose is not hard-wrapped
+  MD024:
+    siblings_only: true # same heading text is fine under different parents
+  MD033: false # inline HTML is allowed (e.g. <br> in tables)
+  MD036: false # bold lines used as labels
+  MD041: true # first line is a top-level heading
+ignores:
+  - node_modules
+  - .harness/**

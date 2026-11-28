@@ -1,0 +1,51 @@
+schema: spec-driven
+
+# Rules come from the OpenSpec guide (.harness/guides/openspec.md). The guide wins if this file differs.
+context: |
+  Language: English. Every OpenSpec artifact (this configuration, specs, proposals, designs, tasks) is written
+  in English, without mixing languages. Keep the OpenSpec structural headings (Requirement, Scenario, ADDED,
+  MODIFIED, REMOVED, GIVEN, WHEN, THEN) and the SHALL/MUST/SHOULD/MAY keywords exactly as the tool defines them.
+
+  Workflow: explore -> propose -> apply -> archive, with sync of the specs when archiving.
+  - Exploration is mandatory in every change, even when the user provides a ready-made specification. When it
+    starts, review docs/debt/ and ask the user whether any pending entry should be explored within the change.
+  - Every move from one phase to the next requires the explicit agreement of the user, per phase. Silence is
+    not agreement. Never advance a phase on your own initiative.
+  - Only one change may be in progress at a time, in its own branch; the proposal, the implementation and the
+    archiving go in that branch and in a single PR.
+  - A change cannot be completed or archived with unresolved open questions. Resolve each one, or, with the
+    user's agreement, move it to docs/debt/ (technical or functional debt) so that it leaves the artifacts.
+  - Specs describe the current observable behavior, not the history. Never edit openspec/specs/ by hand: they
+    change only through archiving a change.
+  - Architecture decisions are recorded in an ADR (ADR guide) and linked from design.md; an ADR never
+    describes behavior. A technology not listed in the guides needs an accepted ADR first.
+  - A feature or a change of observable behavior always needs a change. Exempt: bug fixes that do not alter
+    the specified contract, internal refactors without observable effect, and maintenance tasks.
+
+rules:
+  proposal:
+    - State why the change is needed and what changes, and state what is out of scope.
+    - Link the ADR when the change depends on an architecture decision.
+    - A change has a single goal; do not mix independent features.
+  specs:
+    - Use SHALL or MUST for what is mandatory and SHOULD or MAY for what is recommended or optional.
+    - Every requirement has at least one concrete, verifiable Given-When-Then scenario and expresses one single thing.
+    - Specify observable behavior (what), never the implementation (how).
+    - A delta declares explicitly whether it adds, modifies or removes requirements; a modified requirement reproduces its full updated text.
+    - A delta that creates a new capability includes a "## Purpose" section with its real purpose.
+    - Every scenario must be covered by a test whose name allows locating the scenario.
+  design:
+    - Record technical decisions only; link the ADR of every architecture decision instead of replacing it.
+  tasks:
+    - Order the tasks so they can be implemented in sequence, and include a test for every scenario.
+    - Include the documentation and migration updates that the change requires, in the same change.
+
+operations:
+  apply:
+    guidance:
+      - Implement the tasks in order and mark each one as it is completed.
+      - If the scope changes, update the artifacts of the change before continuing; code and specs must not diverge.
+  archive:
+    guidance:
+      - Archive only after the user agrees, with all tasks done and no open questions left.
+      - Never use --no-validate; use --skip-specs only for changes without specified behavior.

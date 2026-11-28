@@ -1,0 +1,40 @@
+name: adr
+
+# Automated verification of the ADR guide (.harness/guides/adr.md, section 9).
+# Make the "adr" check a required status check in the branch ruleset.
+# Without a docs/adr/ folder there is nothing to check.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, "release/**"]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 7 * * 1" # weekly: the review date of an exception can pass without any commit
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adr:
+    name: adr
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the ADRs (history checks only on PRs)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            python3 .harness/scripts/check_adr.py --base "$BASE_SHA"
+          else
+            python3 .harness/scripts/check_adr.py
+          fi

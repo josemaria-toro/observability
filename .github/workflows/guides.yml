@@ -1,0 +1,47 @@
+name: guides
+
+# The guides in .harness/guides/ are immutable once Final: the SHA-256 recorded next to each one must match
+# (governance section of every guide). Make "finalized guides intact" a required status check.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, "release/**"]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guides-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guides-frozen:
+    name: finalized guides intact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the hash of every Final guide
+        run: |
+          shopt -s nullglob
+          fail=0
+          for guide in .harness/guides/*.md; do
+            sum="$guide.sha256"
+            if grep -qE '^\| \*\*Status\*\* \| Final \|' "$guide"; then
+              if [[ ! -f $sum ]]; then
+                echo "::error::$guide is Final but has no $sum"
+                fail=1
+              elif ! (cd "$(dirname "$guide")" && sha256sum -c --quiet "$(basename "$sum")"); then
+                echo "::error::$guide is Final and its content changed. Finalized guides cannot be modified: publish a new version"
+                fail=1
+              fi
+            elif [[ -f $sum ]]; then
+              echo "::warning::$sum exists but $guide is not Final"
+            fi
+          done
+          for sum in .harness/guides/*.sha256; do
+            [[ -f ${sum%.sha256} ]] || { echo "::error::$sum has no guide"; fail=1; }
+          done
+          exit $fail

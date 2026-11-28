@@ -1,0 +1,104 @@
+name: openspec
+
+# Automated verification of the OpenSpec guide (.harness/guides/openspec.md, section 9).
+# Make the "openspec" gate job a required status check in the branch ruleset.
+# Jobs only run in repositories that have an openspec/ folder.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main, "release/**"]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openspec-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: detect openspec
+    runs-on: ubuntu-latest
+    outputs:
+      openspec: ${{ steps.detect.outputs.openspec }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: |
+          if [ -d openspec ]; then
+            echo "openspec=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "openspec=false" >> "$GITHUB_OUTPUT"
+            echo "No openspec/ folder: OpenSpec checks skipped"
+          fi
+
+  # Structure of specs and changes, strict (section 9).
+  validate:
+    name: validate specs
+    needs: detect
+    if: needs.detect.outputs.openspec == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global @fission-ai/openspec@2
+      - run: openspec validate --all --strict
+
+  # Archiving goes in the same PR: nothing unarchived remains at merge, and nothing is left open (sections 4, 7, 9).
+  change-lifecycle:
+    name: change lifecycle
+    needs: detect
+    if: needs.detect.outputs.openspec == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Check the changes of the PR
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail=0
+          err() { echo "::error::$*"; fail=1; }
+
+          # No open change when merging: every change of the PR is archived (4.3, 7, 9).
+          open=$(find openspec/changes -mindepth 1 -maxdepth 1 -type d ! -name archive 2> /dev/null | sort || true)
+          if [[ -n $open ]]; then
+            count=$(wc -l <<< "$open")
+            (( count > 1 )) && err "more than one change in progress (4.3): $(tr '\n' ' ' <<< "$open")"
+            err "unarchived change(s) at merge time: archive them in this PR (openspec archive <change>): $(tr '\n' ' ' <<< "$open")"
+          fi
+
+          # No open questions left in the artifacts changed by the PR (4.5, 9).
+          while IFS= read -r file; do
+            [[ -f $file ]] || continue
+            # POSIX awk (mawk on Ubuntu): no IGNORECASE, so the line is lowercased first.
+            pending=$(awk '
+              { line = tolower($0) }
+              line ~ /^#+[[:space:]]+open questions/ { inside = 1; next }
+              line ~ /^#+[[:space:]]/ { inside = 0 }
+              inside && NF && line !~ /^[[:space:]]*(-[[:space:]]*)?(none|n\/a|no open questions)\.?[[:space:]]*$/ { print; exit }
+            ' "$file")
+            [[ -z $pending ]] || err "$file has an open question pending (4.5): resolve it or move it to docs/debt/"
+          done < <(git diff --name-only --diff-filter=AM "$BASE_SHA...$HEAD_SHA" -- 'openspec/changes/**/*.md')
+          exit $fail
+
+  gate:
+    name: openspec
+    if: always()
+    needs: [validate, change-lifecycle]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate the jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then exit 1; fi

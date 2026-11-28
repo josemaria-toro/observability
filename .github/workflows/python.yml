@@ -1,0 +1,140 @@
+name: python
+
+# Automated verification of the Python guide (.harness/guides/python.md).
+# Make the "python" gate job a required status check in the branch ruleset.
+# Jobs only run in repositories that look like a Python project (pyproject.toml, .python-version or uv.lock).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main, "release/**"]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1" # weekly: new vulnerabilities appear without any commit
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: detect python project
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.detect.outputs.python }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: |
+          if [ -f pyproject.toml ] || [ -f .python-version ] || [ -f uv.lock ]; then
+            echo "python=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "python=false" >> "$GITHUB_OUTPUT"
+            echo "No pyproject.toml, .python-version or uv.lock: Python checks skipped"
+          fi
+
+  # pyproject.toml rules, files, pre-commit, environment files, forbidden libraries (sections 1, 5, 8, 12, 13).
+  project-conventions:
+    name: project conventions
+    needs: detect
+    if: needs.detect.outputs.python == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .harness/scripts/check_python_project.py
+
+  # One type per file, member order, role suffixes (section 3).
+  class-layout:
+    name: class layout
+    needs: detect
+    if: needs.detect.outputs.python == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the application package
+        run: echo "PACKAGE=$(python3 .harness/scripts/check_python_project.py --print-package)" >> "$GITHUB_ENV"
+      - run: python3 .harness/scripts/check_class_layout.py "$PACKAGE"
+
+  # Lint, format, types, architecture contracts and unit tests with coverage (sections 1, 3, 6).
+  quality:
+    name: quality
+    needs: detect
+    if: needs.detect.outputs.python == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: Resolve the application package
+        run: echo "PACKAGE=$(python3 .harness/scripts/check_python_project.py --print-package)" >> "$GITHUB_ENV"
+      # Beyond the project rules: blanket # noqa (PGH004) and non-ASCII identifiers (PLC2401).
+      - run: uv run ruff check . --extend-select PGH004,PLC2401
+      - run: uv run ruff format --check .
+      - run: uv run mypy "$PACKAGE"
+      - run: uv run lint-imports # hexagonal architecture contracts
+      - run: uv run pytest tests/unit --cov # fails below fail_under (80 %)
+
+  # Dependency audit (section 8); also weekly.
+  audit:
+    name: dependency audit
+    needs: detect
+    if: needs.detect.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run pip-audit
+
+  # Real services and Alembic migrations (sections 6, 9, 10).
+  integration-e2e:
+    name: integration and e2e
+    needs: [detect, quality]
+    if: needs.detect.outputs.python == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      rabbitmq: # only used if the project uses messaging
+        image: rabbitmq:4-management
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: Alembic migrations
+        run: |
+          if [ ! -f alembic.ini ]; then
+            echo "No alembic.ini: the project has no database migrations"
+            exit 0
+          fi
+          test "$(uv run alembic heads | grep -c '(head)')" -eq 1 || { echo "::error::alembic must have a single head"; exit 1; }
+          uv run alembic upgrade head # on an empty database
+          uv run alembic check # no pending model changes
+      - run: uv run pytest tests/integration -m integration
+      - run: uv run pytest tests/e2e -m e2e
+
+  gate:
+    name: python
+    if: always()
+    needs: [project-conventions, class-layout, quality, audit, integration-e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate the jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then exit 1; fi

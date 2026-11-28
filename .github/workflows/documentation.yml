@@ -1,0 +1,139 @@
+name: documentation
+
+# Automated verification of the documentation guide (.harness/guides/documentation.md, sections 2-13).
+# Make the "documentation" gate job a required status check in the branch ruleset.
+#
+# Project conventions used by the language-agnostic jobs:
+#   scripts/generate-api-spec.sh   regenerates docs/api/* from the code (job api-spec)
+#   scripts/test-docs-examples.sh  runs or compiles the code examples of the documentation (job examples)
+#
+# In the harness template itself (it has no project docs/) set the repository variable
+# SKIP_PROJECT_DOCS_CHECKS=true to skip these jobs.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main, "release/**"]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # weekly: external links rot without any commit
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Structure, templates, index, language (English), secrets (sections 1-4, 7-10, 14).
+  structure:
+    name: documentation structure
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .harness/scripts/check_docs_structure.py
+
+  # Uniform Markdown style (section 13).
+  markdown:
+    name: markdown style
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DavidAnson/markdownlint-cli2-action@v19
+        with:
+          globs: |
+            README.md
+            docs/**/*.md
+
+  # Typos, English dictionary (section 13).
+  spelling:
+    name: spelling
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx run codespell README.md docs
+
+  # Every Mermaid diagram has a title and compiles (section 5).
+  mermaid:
+    name: mermaid diagrams
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global @mermaid-js/mermaid-cli
+      - run: python3 .harness/scripts/check_docs_structure.py --render-mermaid
+
+  # Internal and external links; external ones retry to tolerate transient failures (section 13).
+  links:
+    name: links
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --no-progress --include-fragments
+            --max-retries 3 --retry-wait-time 10 --timeout 20
+            --accept '200..=299,429'
+            'README.md' 'docs/**/*.md'
+          fail: true
+
+  # The versioned specification must equal the one regenerated from the code (section 6).
+  api-spec:
+    name: api specification
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate and compare
+        run: |
+          if [ ! -f scripts/generate-api-spec.sh ]; then
+            echo "::warning::scripts/generate-api-spec.sh not found: skipped (projects exposing an API MUST provide it)"
+            exit 0
+          fi
+          bash scripts/generate-api-spec.sh
+          git diff --exit-code -- docs/api || {
+            echo "::error::docs/api differs from the specification regenerated from the code: commit the regenerated files"
+            exit 1
+          }
+          test -z "$(git ls-files --others --exclude-standard docs/api)" || {
+            echo "::error::the regeneration produced untracked files in docs/api: commit them"
+            exit 1
+          }
+
+  # Code examples run or compile (section 12).
+  examples:
+    name: code examples
+    if: vars.SKIP_PROJECT_DOCS_CHECKS != 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the examples
+        run: |
+          if [ ! -f scripts/test-docs-examples.sh ]; then
+            echo "::warning::scripts/test-docs-examples.sh not found: skipped (projects with code examples MUST provide it)"
+            exit 0
+          fi
+          bash scripts/test-docs-examples.sh
+
+  gate:
+    name: documentation
+    if: always()
+    needs: [structure, markdown, spelling, mermaid, links, api-spec, examples]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate the jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then exit 1; fi
