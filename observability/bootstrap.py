@@ -1,0 +1,77 @@
+"""Composition root: wires the adapters to the use case and runs the ingestion server."""
+
+import asyncio
+import logging
+import signal
+
+from aio_pika import connect_robust
+
+from observability.adapters.inbound.grpc.log_ingestion_server import create_server
+from observability.adapters.inbound.grpc.log_ingestion_servicer import LogIngestionServicer
+from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
+from observability.adapters.outbound.discarded_logs.logging_discarded_logs_service import (
+    LoggingDiscardedLogsService,
+)
+from observability.adapters.outbound.discarded_logs.null_discarded_logs_service import (
+    NullDiscardedLogsService,
+)
+from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
+    RabbitMqLogsPublisher,
+)
+from observability.adapters.outbound.messaging.rabbit_mq_topology import declare_topology
+from observability.application.commands.ingest_logs.ingest_logs_use_case import IngestLogsUseCase
+from observability.application.ports.discarded_logs_service import DiscardedLogsService
+from observability.settings import Settings
+
+_logger = logging.getLogger(__name__)
+_SHUTDOWN_GRACE_SECONDS = 5
+
+
+async def serve(settings: Settings) -> None:
+    """Run the ingestion server until it receives a termination signal.
+
+    Args:
+        settings: The configuration of the platform.
+    """
+    connection = await connect_robust(settings.rabbitmq_url.get_secret_value())
+    # Confirms tell when the broker has the message; raising returns reject unroutable messages.
+    channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
+    exchange = await declare_topology(channel)
+    discarded_logs: DiscardedLogsService = (
+        LoggingDiscardedLogsService()
+        if settings.ingestion_record_discarded_logs
+        else NullDiscardedLogsService()
+    )
+    use_case = IngestLogsUseCase(
+        publisher=RabbitMqLogsPublisher(exchange, settings.ingestion_publish_timeout_seconds),
+        discarded_logs=discarded_logs,
+        max_logs_per_batch=settings.ingestion_max_logs_per_batch,
+        max_log_bytes=settings.ingestion_max_log_bytes,
+    )
+    resolver = OriginIpResolver(
+        behind_proxy=settings.ingestion_behind_proxy,
+        header=settings.ingestion_client_ip_header,
+        trusted_proxies=settings.ingestion_trusted_proxies,
+    )
+    server = create_server(
+        LogIngestionServicer(use_case, resolver), settings.ingestion_max_request_bytes
+    )
+    # The server has no TLS: it is meant to be terminated by a proxy or a load balancer in front.
+    server.add_insecure_port(settings.ingestion_listen_address)
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signal_number in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(signal_number, stop.set)
+
+    await server.start()
+    _logger.info("Log ingestion listening on %s", settings.ingestion_listen_address)
+    await stop.wait()
+    await server.stop(grace=_SHUTDOWN_GRACE_SECONDS)
+    await connection.close()
+
+
+def main() -> None:
+    """Start the ingestion server, with the configuration of the environment."""
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(serve(Settings()))

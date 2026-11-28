@@ -1,0 +1,64 @@
+// Contract of the log ingestion API of the observability platform.
+//
+// Version 1. A new incompatible version goes in a new package (v2) and keeps this one until the clients
+// have moved.
+syntax = "proto3";
+
+package observability.ingestion.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Receives batches of logs from the applications.
+service LogIngestionService {
+  // Validates the logs of a batch, ignores the invalid ones and hands the valid ones over to the broker.
+  //
+  // Statuses:
+  //   OK                  the batch was processed; the response counts the logs that were not.
+  //   INVALID_ARGUMENT    the request has no logs or cannot be read as a batch of logs.
+  //   RESOURCE_EXHAUSTED  the batch has more logs than the maximum, or the request is too large.
+  //   UNAVAILABLE         the broker did not confirm the publication; the client can retry.
+  rpc IngestLogs(IngestLogsRequest) returns (IngestLogsResponse);
+}
+
+// A batch of logs from one application.
+message IngestLogsRequest {
+  // Data of the sender, shared by every log of the batch. It is not validated.
+  string application = 1;
+  string environment = 2;
+  string version = 3;
+  string host = 4;
+
+  // The logs of the batch. There must be at least one, and at most the configured maximum (100 at most).
+  repeated LogEntry logs = 5;
+}
+
+// One log.
+message LogEntry {
+  // Moment of the log, in UTC. Required.
+  google.protobuf.Timestamp timestamp = 1;
+
+  // One of DEBUG, INFO, WARN, ERROR and CRITICAL. Required.
+  string level = 2;
+
+  // Text of the log. Required, not empty.
+  string message = 3;
+
+  // W3C Trace Context identifiers, in lowercase hexadecimal. Empty when the log has none.
+  // trace_id has 32 characters, span_id and parent_span_id have 16, and none is made only of zeros.
+  // A parent_span_id needs a span_id.
+  string trace_id = 4;
+  string span_id = 5;
+  string parent_span_id = 6;
+
+  // Free text keys with text values.
+  map<string, string> attributes = 7;
+}
+
+// Result of a processed batch.
+message IngestLogsResponse {
+  // Logs processed correctly.
+  int32 processed_count = 1;
+
+  // Logs that were not processed because they were invalid.
+  int32 failed_count = 2;
+}

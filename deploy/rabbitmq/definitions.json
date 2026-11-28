@@ -1,0 +1,35 @@
+{
+  "vhosts": [
+    { "name": "observability" }
+  ],
+  "exchanges": [
+    {
+      "name": "ingestion",
+      "vhost": "observability",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "persist-logs",
+      "vhost": "observability",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "ingestion",
+      "vhost": "observability",
+      "destination": "persist-logs",
+      "destination_type": "queue",
+      "routing_key": "logs.received",
+      "arguments": {}
+    }
+  ]
+}
