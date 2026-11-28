@@ -12,6 +12,9 @@ dependencies = [
     "pydantic-settings>=2.6,<3",
 ]
 
+[project.scripts]
+observability = "observability.bootstrap:main"
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14"]
 build-backend = "uv_build"
@@ -30,6 +33,7 @@ dev = [
   "pytest-cov>=5.0",
   "ruff>=0.6",
   "testcontainers>=4.8",
+  "types-grpcio>=1.85.0.20261122",
   "types-protobuf>=7.35.1.20261122",
 ]
 

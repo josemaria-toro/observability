@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     )
 
     rabbitmq_url: SecretStr = Field(description="AMQP URL of the broker, with the virtual host.")
+    ingestion_listen_address: str = Field(
+        default="[::]:50051", min_length=1, description="Address where the gRPC server listens."
+    )
     ingestion_max_logs_per_batch: int = Field(
         default=100, ge=1, le=100, description="Maximum logs in a batch."
     )

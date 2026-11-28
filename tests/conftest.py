@@ -1,4 +1,4 @@
-"""Fixtures of the integration tests: a real RabbitMQ with the definitions file imported."""
+"""Fixtures of the integration and e2e tests: a real RabbitMQ with the definitions imported."""
 
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -9,7 +9,7 @@ from aio_pika.abc import AbstractChannel, AbstractRobustConnection
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-DEFINITIONS = Path(__file__).parents[2] / "deploy" / "rabbitmq" / "definitions.json"
+DEFINITIONS = Path(__file__).parents[1] / "deploy" / "rabbitmq" / "definitions.json"
 DEFINITIONS_IN_CONTAINER = "/etc/rabbitmq/definitions.json"
 
 

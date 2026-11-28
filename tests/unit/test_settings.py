@@ -39,6 +39,7 @@ def test_maximum_of_logs_below_the_range(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_defaults_of_the_ingestion_limits() -> None:
     settings = load()
 
+    assert settings.ingestion_listen_address == "[::]:50051"
     assert settings.ingestion_max_logs_per_batch == 100
     assert settings.ingestion_max_log_bytes == 16384
     assert settings.ingestion_max_request_bytes == 2097152
