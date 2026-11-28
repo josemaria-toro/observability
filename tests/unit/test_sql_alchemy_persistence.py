@@ -88,7 +88,7 @@ async def test_a_new_batch_is_stored_with_its_logs() -> None:
     assert stored is True
     batch_statement, logs_statement = session.calls
     sql = str(batch_statement[0].compile(dialect=postgresql.dialect()))
-    assert "ON CONFLICT (id) DO NOTHING" in sql
+    assert "ON CONFLICT DO NOTHING" in sql
     assert "RETURNING" not in sql
     assert len(logs_statement[1]) == 3
 

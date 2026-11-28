@@ -24,7 +24,12 @@ from observability.domain.value_objects.log_entry_value_object import LogEntryVa
 
 
 class SqlAlchemyLogBatchesRepository:
-    """Adds a batch with `ON CONFLICT DO NOTHING`, and its logs only if the batch was new."""
+    """Adds a batch with `ON CONFLICT DO NOTHING`, and its logs only if the batch was new.
+
+    The conflict clause names no column on purpose: naming one makes PostgreSQL require the
+    privilege to read it, and the execution role can only insert. The primary key is the only
+    unique constraint of the table, so it is the only conflict that can happen.
+    """
 
     def __init__(self, session: AsyncSession) -> None:
         """Create the repository.
@@ -67,7 +72,7 @@ class SqlAlchemyLogBatchesRepository:
                 await self._session.execute(
                     insert(LogBatchModel)
                     .values(id=batch_id, total_logs=len(logs), created_at=moment, updated_at=moment)
-                    .on_conflict_do_nothing(index_elements=[LogBatchModel.id])
+                    .on_conflict_do_nothing()
                 ),
             )
             if inserted.rowcount == 0:
