@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
 from observability.application.errors.logs_not_published_error import LogsNotPublishedError
@@ -117,3 +118,40 @@ class InMemoryUnitOfWork:
         for batch in self.pending:
             self.store.batches[batch.batch_id] = batch
         self.pending = []
+
+
+class FakeIncomingMessage:
+    """A message of the queue that records how it was settled."""
+
+    def __init__(
+        self, body: bytes = b"{}", headers: dict[str, Any] | None = None, message_id: str = "m-1"
+    ) -> None:
+        self.body = body
+        self.headers = headers or {}
+        self.message_id = message_id
+        self.correlation_id = message_id
+        self.timestamp = None
+        self.content_type = "application/json"
+        self.content_encoding = "utf-8"
+        self.type = "logs.received"
+        self.acked = False
+        self.nacked_with_requeue: bool | None = None
+
+    async def ack(self) -> None:
+        self.acked = True
+
+    async def nack(self, requeue: bool = True) -> None:
+        self.nacked_with_requeue = requeue
+
+
+class RecordingExchange:
+    """An exchange that keeps what is published, or fails like a broker that refuses it."""
+
+    def __init__(self, error: BaseException | None = None) -> None:
+        self.error = error
+        self.published: list[tuple[Any, str, dict[str, Any]]] = []
+
+    async def publish(self, message: Any, routing_key: str, **options: Any) -> None:
+        if self.error is not None:
+            raise self.error
+        self.published.append((message, routing_key, options))
