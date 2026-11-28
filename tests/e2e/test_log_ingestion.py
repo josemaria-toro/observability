@@ -29,12 +29,13 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-async def platform(broker_url: str) -> AsyncIterator[str]:
-    """Start the platform against the broker, and stop it with SIGTERM when the test ends."""
+async def platform(provisioning_url: str, execution_url: str) -> AsyncIterator[str]:
+    """Start the platform with its two broker accounts, and stop it with SIGTERM at the end."""
     address = f"127.0.0.1:{_free_port()}"
     environment = {
         **os.environ,
-        "APP_RABBITMQ_URL": broker_url,
+        "APP_RABBITMQ_URL": execution_url,
+        "APP_RABBITMQ_PROVISIONING_URL": provisioning_url,
         "APP_INGESTION_LISTEN_ADDRESS": address,
     }
     process = await asyncio.create_subprocess_exec(

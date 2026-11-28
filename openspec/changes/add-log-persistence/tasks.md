@@ -15,8 +15,8 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 
 ## 3. Broker accounts of the ingestion API
 
-- [ ] 3.1 Extend the integration fixture of RabbitMQ so that it creates a provisioning user and an execution user with the permissions of the design. Verify that the existing integration tests use the execution user and pass.
-- [ ] 3.2 Make the ingestion API declare the topology with `APP_RABBITMQ_PROVISIONING_URL`, close that connection, and publish with `APP_RABBITMQ_URL`. Cover "Execution account without permission to create" and "The provisioning account cannot be used" of the ingestion API with integration tests.
+- [x] 3.1 Extend the integration fixture of RabbitMQ so that it creates a provisioning user and an execution user with the permissions of the design. Verify that the existing integration tests use the execution user and pass.
+- [x] 3.2 Make the ingestion API declare the topology with `APP_RABBITMQ_PROVISIONING_URL`, close that connection, and publish with `APP_RABBITMQ_URL`. Cover "Execution account without permission to create" and "The provisioning account cannot be used" of the ingestion API with integration tests.
 
 ## 4. Use case
 

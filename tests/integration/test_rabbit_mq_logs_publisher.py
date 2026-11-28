@@ -50,10 +50,14 @@ async def test_the_declaration_of_the_adapter_is_compatible_with_the_installatio
     await declare_topology(channel)
 
 
-async def test_a_published_batch_reaches_the_queue(channel: AbstractChannel) -> None:
-    exchange = await declare_topology(channel)
+async def test_a_published_batch_reaches_the_queue(
+    channel: AbstractChannel, execution_channel: AbstractChannel
+) -> None:
+    await declare_topology(channel)
     queue = await channel.declare_queue(QUEUE_NAME, passive=True)
     await queue.purge()
+    # The publisher uses the execution account, which cannot declare anything.
+    exchange = await execution_channel.get_exchange(EXCHANGE_NAME, ensure=False)
     publisher = RabbitMqLogsPublisher(exchange=exchange, timeout_seconds=5)
 
     await publisher.publish(BILLING, "198.51.100.20", [make_log()])
