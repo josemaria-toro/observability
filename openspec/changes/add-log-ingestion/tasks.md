@@ -15,8 +15,8 @@ which is delivered before this change in its own PR.
 
 ## 2. Settings
 
-- [ ] 2.1 Implement `Settings` with the ingestion limits, the proxy mode, the header name, the trusted proxies, the publication timeout, the registration flag and the RabbitMQ URL, all with the defaults of the design. Cover "Maximum of logs above the range" with a unit test that expects the start to fail.
-- [ ] 2.2 Reject a proxy mode without trusted proxies, and add every new variable to `.env.example`. Verify with the unit test that checks that every field of `Settings` appears in `.env.example`.
+- [x] 2.1 Implement `Settings` with the ingestion limits, the proxy mode, the header name, the trusted proxies, the publication timeout, the registration flag and the RabbitMQ URL, all with the defaults of the design. Cover "Maximum of logs above the range" with a unit test that expects the start to fail.
+- [x] 2.2 Reject a proxy mode without trusted proxies, and add every new variable to `.env.example`. Verify with the unit test that checks that every field of `Settings` appears in `.env.example`.
 
 ## 3. Use case
 
