@@ -4,9 +4,9 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 
 ## 1. Dependencies and settings
 
-- [ ] 1.1 Add SQLAlchemy 2.x, `asyncpg` and Alembic to the dependencies, with upper bounds, and refresh `uv.lock`. Verify with `python3 .harness/scripts/check_python_project.py` and `uv sync --frozen`.
-- [ ] 1.2 Add `rabbitmq_provisioning_url` to `Settings`, create `WorkerSettings` (database URL, prefetch, retry delays) and `MigrationSettings` (migration URL), and add every variable to `.env.example`. Cover "Default retry delays" and "Invalid retry delays" with unit tests, plus the prefetch limits and the parsing of the list of delays.
-- [ ] 1.3 Make the unit test that checks `.env.example` cover every settings class. Verify that it fails when a field of any class is missing from the file.
+- [x] 1.1 Add SQLAlchemy 2.x, `asyncpg` and Alembic to the dependencies, with upper bounds, and refresh `uv.lock`. Verify with `python3 .harness/scripts/check_python_project.py` and `uv sync --frozen`.
+- [x] 1.2 Add `rabbitmq_provisioning_url` to `Settings`, create `WorkerSettings` (database URL, prefetch, retry delays) and `MigrationSettings` (migration URL), and add every variable to `.env.example`. Cover "Default retry delays" and "Invalid retry delays" with unit tests, plus the prefetch limits and the parsing of the list of delays.
+- [x] 1.3 Make the unit test that checks `.env.example` cover every settings class. Verify that it fails when a field of any class is missing from the file.
 
 ## 2. Shared messaging code
 

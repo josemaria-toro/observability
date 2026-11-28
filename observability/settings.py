@@ -13,7 +13,12 @@ class Settings(BaseSettings):
         env_prefix="APP_", env_file=".env", frozen=True, extra="ignore"
     )
 
-    rabbitmq_url: SecretStr = Field(description="AMQP URL of the broker, with the virtual host.")
+    rabbitmq_url: SecretStr = Field(
+        description="AMQP URL of the execution account of the broker, with the virtual host."
+    )
+    rabbitmq_provisioning_url: SecretStr = Field(
+        description="AMQP URL of the account that declares the topology at startup."
+    )
     ingestion_listen_address: str = Field(
         default="[::]:50051", min_length=1, description="Address where the gRPC server listens."
     )

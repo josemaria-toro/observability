@@ -6,16 +6,21 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from observability.migration_settings import MigrationSettings
 from observability.settings import Settings
+from observability.worker_settings import WorkerSettings
 
 EXAMPLE_FILE = Path(__file__).parents[2] / ".env.example"
+SETTINGS_CLASSES = (Settings, WorkerSettings, MigrationSettings)
 
 
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in Settings.model_fields:
-        monkeypatch.delenv(f"APP_{name.upper()}", raising=False)
+    for settings_class in SETTINGS_CLASSES:
+        for name in settings_class.model_fields:
+            monkeypatch.delenv(f"APP_{name.upper()}", raising=False)
     monkeypatch.setenv("APP_RABBITMQ_URL", "amqp://localhost:5672/observability")
+    monkeypatch.setenv("APP_RABBITMQ_PROVISIONING_URL", "amqp://localhost:5672/observability")
 
 
 def load() -> Settings:
@@ -67,11 +72,15 @@ def test_the_url_of_the_broker_is_not_shown_in_the_representation() -> None:
     assert "localhost" not in repr(load())
 
 
-def test_every_settings_field_is_documented_in_the_example_file() -> None:
+def test_every_field_of_every_settings_class_is_documented_in_the_example_file() -> None:
     documented = set(
         re.findall(r"(?m)^\s*#?\s*([A-Z][A-Z0-9_]*)\s*=", EXAMPLE_FILE.read_text(encoding="utf-8"))
     )
 
-    expected = {f"APP_{name.upper()}" for name in Settings.model_fields}
+    expected = {
+        f"APP_{name.upper()}"
+        for settings_class in SETTINGS_CLASSES
+        for name in settings_class.model_fields
+    }
 
     assert expected <= documented
