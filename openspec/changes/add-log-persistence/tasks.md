@@ -30,8 +30,8 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 - [x] 5.2 Set up Alembic from the asynchronous template, with `env.py` reading `APP_DATABASE_MIGRATION_URL` and falling back to `alembic.ini`, and write the first migration, reviewed by hand, with its `downgrade`. Verify locally that `uv run alembic heads` shows one head and that `alembic upgrade head --sql` generates the expected statements.
 - [x] 5.3 Write `deploy/postgres/grants.sql`, with the role as a `psql` variable and only `INSERT` on the two tables. Verify that it holds no other privilege.
 - [x] 5.4 Implement `SqlAlchemyUnitOfWork` and `SqlAlchemyLogBatchesRepository` with the idempotent insert, the session time zone in UTC and the translation of the database errors. Cover the classification of the errors with unit tests.
-- [ ] 5.5 Add the PostgreSQL fixture of the integration tests: a generic container, the roles, the migrations with the migration account and `grants.sql` for the execution role. Cover "Migrations with their own account" and "Grants applied" with integration tests.
-- [ ] 5.6 Cover with integration tests "Log stored with its context", "Log without trace identifiers or origin IP", "Instant stored in UTC", "Audit data of a stored log" and "A log cannot be stored", and that the `alembic check` of the CI finds no pending change.
+- [x] 5.5 Add the PostgreSQL fixture of the integration tests: a generic container, the roles, the migrations with the migration account and `grants.sql` for the execution role. Cover "Migrations with their own account" and "Grants applied" with integration tests.
+- [x] 5.6 Cover with integration tests "Log stored with its context", "Log without trace identifiers or origin IP", "Instant stored in UTC", "Audit data of a stored log" and "A log cannot be stored", and that the `alembic check` of the CI finds no pending change.
 
 ## 6. Messages of the worker
 

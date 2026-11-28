@@ -1,5 +1,8 @@
 """Fixtures of the integration and e2e tests: a real RabbitMQ with its accounts and topology."""
 
+import os
+import subprocess
+import sys
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +16,10 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 DEFINITIONS = Path(__file__).parents[1] / "deploy" / "rabbitmq" / "definitions.json"
 DEFINITIONS_IN_CONTAINER = "/etc/rabbitmq/definitions.json"
 VIRTUAL_HOST = "observability"
+ROOT = Path(__file__).parents[1]
+GRANTS = ROOT / "deploy" / "postgres" / "grants.sql"
+GRANTS_IN_CONTAINER = "/grants.sql"
+DATABASE_NAME = "observability"
 
 
 @dataclass(frozen=True)
@@ -115,3 +122,84 @@ async def execution_channel(execution_url: str) -> AsyncIterator[AbstractChannel
     channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
     yield channel
     await connection.close()
+
+
+MIGRATOR = BrokerAccount("migrator", "migrator-test-only")
+WORKER = BrokerAccount("worker", "worker-test-only")
+UNGRANTED = BrokerAccount("ungranted", "ungranted-test-only")
+ADMINISTRATOR_PASSWORD = "administrator-test-only"  # noqa: S105 - exists only in the test container
+
+
+@dataclass(frozen=True)
+class Database:
+    """Where the PostgreSQL of the tests listens."""
+
+    host: str
+    port: int
+
+    def url(self, account: BrokerAccount) -> str:
+        """Return the URL of an account, with the driver of the platform."""
+        return (
+            f"postgresql+asyncpg://{account.user}:{account.password}"
+            f"@{self.host}:{self.port}/{DATABASE_NAME}"
+        )
+
+
+def _psql(container: DockerContainer, user: str, *arguments: str) -> None:
+    # Inside the container the local socket trusts every user, so no password is needed.
+    _run(container, ["psql", "-U", user, "-v", "ON_ERROR_STOP=1", *arguments])
+
+
+@pytest.fixture(scope="session")
+def database() -> Iterator[Database]:
+    """Start PostgreSQL, apply the migrations as the migration account, and then the grants.
+
+    The migration account owns the tables. The `worker` role receives only the grants of the file,
+    and the `ungranted` role never receives any.
+    """
+    container = (
+        DockerContainer("postgres:17")
+        .with_exposed_ports(5432)
+        .with_env("POSTGRES_PASSWORD", ADMINISTRATOR_PASSWORD)
+        .with_volume_mapping(GRANTS, GRANTS_IN_CONTAINER, "ro")
+        # The message is written twice: once by the temporary server of the initialization.
+        .waiting_for(
+            LogMessageWaitStrategy("database system is ready to accept connections", times=2)
+        )
+    )
+    with container:
+        for account in (MIGRATOR, WORKER, UNGRANTED):
+            _psql(
+                container,
+                "postgres",
+                "-c",
+                f"CREATE ROLE {account.user} LOGIN PASSWORD '{account.password}'",
+            )
+        _psql(container, "postgres", "-c", f"CREATE DATABASE {DATABASE_NAME} OWNER {MIGRATOR.user}")
+        found = Database(container.get_container_host_ip(), int(container.get_exposed_port(5432)))
+        run_alembic(found.url(MIGRATOR), "upgrade", "head")
+        _psql(
+            container,
+            MIGRATOR.user,
+            "-d",
+            DATABASE_NAME,
+            "-v",
+            f"execution_role={WORKER.user}",
+            "-f",
+            GRANTS_IN_CONTAINER,
+        )
+        yield found
+
+
+def run_alembic(migration_url: str, *arguments: str) -> None:
+    """Run Alembic as the migration account, the way an operator would."""
+    environment = {**os.environ, "APP_DATABASE_MIGRATION_URL": migration_url}
+    result = subprocess.run(  # noqa: S603 - fixed command, with no input from outside
+        [sys.executable, "-m", "alembic", *arguments],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
