@@ -1,7 +1,10 @@
 """Data and builders shared by the tests of every level."""
 
+import json
 from datetime import UTC, datetime
+from typing import Any
 
+from observability.adapters.common.messaging.logs_received_message import LogsReceivedMessage
 from observability.domain.value_objects.application_context_value_object import (
     ApplicationContextValueObject,
 )
@@ -38,3 +41,17 @@ def make_request(*entries: LogEntry) -> IngestLogsRequest:
     return IngestLogsRequest(
         application="billing", environment="prod", version="1.4.0", host="node-1", logs=entries
     )
+
+
+MESSAGE_ID = "3f2b8c1e-9d4a-4e6b-8a57-1c2d3e4f5a6b"
+
+
+def make_message_body(**changes: Any) -> bytes:
+    """Build the body of a valid message of the queue, with some fields changed."""
+    content = json.loads(
+        LogsReceivedMessage.from_batch(BILLING, "198.51.100.20", [make_log()]).model_dump_json(
+            by_alias=True
+        )
+    )
+    content.update(changes)
+    return json.dumps(content).encode()

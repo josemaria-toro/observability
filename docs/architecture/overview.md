@@ -6,17 +6,19 @@ This document explains how the observability platform is built and why. It is fo
 
 The platform lets applications register logs, errors, metrics, requests, dependencies on other systems and page views, and lets people monitor what happens in those applications through a portal.
 
-**Scope today.** Only the ingestion of logs exists: an application sends a batch of logs through gRPC, the platform validates it and publishes the valid logs to a messaging broker. The worker that stores the logs, the database, the query API and the portal are planned and are drawn with dashed lines.
+**Scope today.** The ingestion and the storage of logs exist. An application sends a batch of logs through gRPC, the platform validates it and publishes the valid logs to a messaging broker, and a worker stores them in PostgreSQL. The query API and the portal are planned and are drawn with dashed lines.
 
 **Constraints.**
 
-- The platform is asynchronous: messaging brokers keep the ingestion from waiting for the storage, so a slow database never blocks the sending applications.
-- The code follows the hexagonal architecture of the Python guide: the domain and the application layers know nothing about gRPC or RabbitMQ.
+- The platform is asynchronous: the broker keeps the ingestion from waiting for the storage, so a slow database never blocks the sending applications.
+- The code follows the hexagonal architecture of the Python guide: the domain and the application layers know nothing about gRPC, RabbitMQ or PostgreSQL.
+- Every process runs with the least privilege: the accounts that create things (queues, tables) are not the accounts that run the platform.
 
 **Main decisions.**
 
 - The log ingestion API is exposed only through gRPC, as an exception to the Python guide: [ADR-0001](../adr/0001-use-grpc-for-log-ingestion.md). The portal keeps using FastAPI.
-- The broker is RabbitMQ, with `aio-pika`, as the Python guide fixes.
+- The broker is RabbitMQ with `aio-pika`, and the database is PostgreSQL with SQLAlchemy, `asyncpg` and Alembic, as the Python guide fixes.
+- A message is stored, retried or kept in a dead-letter queue, and it is acknowledged only after one of them, so none is lost. The storage is idempotent: the identifier of the batch is the `messageId` of its message.
 - The applications are not authenticated yet. It is registered as [technical debt](../debt/authentication-of-log-ingestion.md).
 
 ## Context
@@ -40,7 +42,7 @@ Applications are the only users of the platform today. People will use the porta
 
 ## Containers
 
-The diagram shows what runs inside the platform and how the containers talk. The ingestion API is the only container that exists today.
+The diagram shows what runs inside the platform and how the containers talk. The portal is the only part that does not exist yet.
 
 ```mermaid
 ---
@@ -49,21 +51,26 @@ title: Containers of the observability platform
 flowchart LR
     apps["Applications"]
     api["Ingestion API<br/>(Python, gRPC server)"]
-    broker[("RabbitMQ<br/>vhost observability<br/>exchange ingestion<br/>queue persist-logs")]
-    worker["Worker<br/>(planned)"]
-    database[("Database<br/>(planned)")]
+    broker[("RabbitMQ<br/>vhost observability<br/>exchange ingestion")]
+    queue["Queues<br/>persist-logs<br/>persist-logs-retry-Ns<br/>persist-logs-dlq"]
+    worker["Worker<br/>(Python)"]
+    database[("PostgreSQL<br/>log_batches, logs")]
     portal["Portal<br/>(planned)"]
 
     apps -- "gRPC IngestLogs" --> api
     api -- "publishes logs.received<br/>with confirmation" --> broker
-    broker -. "consumes" .-> worker
-    worker -. "stores" .-> database
+    broker --- queue
+    queue -- "consumes" --> worker
+    worker -- "inserts" --> database
+    worker -- "retry or dead letter" --> broker
     portal -. "reads" .-> database
 ```
 
-The ingestion API answers only after the broker has confirmed the message, so an accepted batch is not lost. The queue is created by the installation file `deploy/rabbitmq/definitions.json` and is declared again, with the same attributes, by the API.
+The ingestion API answers only after the broker has confirmed the message, so an accepted batch is not lost. The worker takes the messages of `persist-logs`, stores each one in one transaction and acknowledges it. A message that fails for a reason that can pass goes to a retry queue and returns to `persist-logs` after its delay, and one that cannot be stored goes to the dead-letter queue.
 
-## Components
+The topology has two origins. `deploy/rabbitmq/definitions.json` creates the virtual host, the exchange, `persist-logs` and the dead-letter queue, and the processes declare the same objects again. The retry queues depend on the configuration, so only the worker creates them. Both processes declare at startup with a provisioning account and then run with an execution account that cannot create anything.
+
+## Components of the ingestion API
 
 The diagram shows the parts of the ingestion API and the direction of their dependencies. The arrows go from the outer layers to the inner ones.
 
@@ -101,6 +108,92 @@ flowchart TB
 ```
 
 The rules of a valid log live in the domain, so they are tested without a network and any other entry point reuses them. The `bootstrap.py` module is the only place that creates the adapters and connects them to the use case.
+
+## Components of the worker
+
+The diagram shows the parts of the worker. It is a second entry point that shares the domain and the application layers with the ingestion API.
+
+```mermaid
+---
+title: Components of the worker
+---
+flowchart TB
+    subgraph inbound["Inbound adapter (worker)"]
+        consumer["PersistLogsConsumer"]
+        reader["ReceivedMessageReader"]
+        failures["FailedMessageHandler"]
+    end
+    subgraph application["Application"]
+        usecase["PersistLogsUseCase"]
+        uowport["UnitOfWork (port)"]
+        repositoryport["LogBatchesRepository (port)"]
+    end
+    subgraph domain["Domain"]
+        entry["LogEntryValueObject"]
+    end
+    subgraph outbound["Outbound adapter (PostgreSQL)"]
+        uow["SqlAlchemyUnitOfWork"]
+        repository["SqlAlchemyLogBatchesRepository"]
+    end
+
+    consumer --> reader
+    consumer --> usecase
+    consumer --> failures
+    reader --> entry
+    usecase --> uowport
+    uowport --> repositoryport
+    uow -. implements .-> uowport
+    repository -. implements .-> repositoryport
+```
+
+The reader checks a message with the same rules as the ingestion, because a queue is a boundary: a message that breaks them is unreadable and goes to the dead-letter queue. The use case does not know the broker, and the consumer decides, from the error that the use case raises, whether the message is acknowledged, retried or dead-lettered.
+
+## Data model
+
+The diagram shows the two tables where the logs are stored. All the dates are `timestamptz` and are written in UTC, and every table has its own `id`, `created_at` and `updated_at`.
+
+```mermaid
+---
+title: Data model of the stored logs
+---
+erDiagram
+    log_batches ||--|{ logs : contains
+    log_batches {
+        uuid id PK "the messageId of the message"
+        int total_logs
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    logs {
+        uuid id PK "UUIDv7, ordered by time"
+        timestamptz created_at PK "allows partitioning by time"
+        timestamptz updated_at
+        uuid batch_id FK
+        text application
+        text environment
+        text version
+        text host
+        inet origin_ip
+        timestamptz timestamp "the moment that the client says"
+        text level
+        text message
+        text trace_id
+        text span_id
+        text parent_span_id
+        jsonb attributes
+    }
+```
+
+A batch is the record of a message, and its `id` is the `messageId`, so inserting it with `ON CONFLICT DO NOTHING` is what makes the storage idempotent. The key of `logs` includes `created_at`, which the platform sets, so that the table can be partitioned by time later without rebuilding it: PostgreSQL needs the partition column in the key.
+
+| Index | Table | Purpose |
+|---|---|---|
+| Primary key `(id)` | `log_batches` | Idempotency and the reference of the logs |
+| Primary key `(id, created_at)` | `logs` | Identity and partitioning |
+| `(application, environment, timestamp)` | `logs` | The logs of an application and environment in a period |
+| `(trace_id, timestamp)`, only for logs with a trace | `logs` | Rebuilding a trace |
+
+Nothing else is indexed because there is no query yet: the next indexes will come with the queries that need them. The worker has permission only to insert into the two tables, and the migrations run with another account that owns them.
 
 ## Domain core
 
@@ -170,3 +263,32 @@ sequenceDiagram
 ```
 
 If the broker does not confirm the message, the API answers `UNAVAILABLE` and the application can send the batch again. The contract is in [the log ingestion API](../api/log-ingestion.md).
+
+## Persisting a batch
+
+The diagram shows what the worker does with one message, including the two ways a message can fail.
+
+```mermaid
+---
+title: Persistence of a batch of logs
+---
+sequenceDiagram
+    participant Broker as RabbitMQ
+    participant Worker as Worker
+    participant DB as PostgreSQL
+
+    Broker->>Worker: message from persist-logs
+    Worker->>DB: insert the batch, and its logs if it is new
+    alt stored or duplicate
+        DB-->>Worker: commit
+        Worker->>Broker: ack
+    else the database fails for a reason that can pass
+        Worker->>Broker: publish to the retry queue and wait for the confirmation
+        Worker->>Broker: ack
+    else unreadable or rejected data, or no attempts left
+        Worker->>Broker: publish to the dead-letter queue and wait for the confirmation
+        Worker->>Broker: ack
+    end
+```
+
+The message is acknowledged only after one of the three ends. If the worker stops before that, the broker delivers the message again, and the idempotent storage makes the second delivery harmless. How the worker is used is in [the use case that persists logs](../use-cases/persist-logs.md).

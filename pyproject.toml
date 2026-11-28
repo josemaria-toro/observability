@@ -6,14 +6,18 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "aio-pika>=9.4,<10",
+    "alembic>=1.13,<2",
+    "asyncpg>=0.29,<1",
     "grpcio>=1.66,<2",
     "protobuf>=6.33.5,<7",
     "pydantic>=2.8,<3",
     "pydantic-settings>=2.6,<3",
+    "sqlalchemy[asyncio]>=2.0,<3",
 ]
 
 [project.scripts]
 observability = "observability.bootstrap:main"
+observability-worker = "observability.worker_bootstrap:main"
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14"]
@@ -41,7 +45,7 @@ dev = [
 line-length = 100
 target-version = "py314"
 # The harness scripts and hooks are not code of the platform: they follow their own conventions.
-extend-exclude = [".harness", "observability/ingestion"]
+extend-exclude = [".harness", "observability/ingestion", "migrations"]
 force-exclude = true
 
 [tool.ruff.lint]

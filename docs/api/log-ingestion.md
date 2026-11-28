@@ -86,6 +86,29 @@ The headers of the message are `messageId`, `correlationId`, `timestamp`, `type`
 
 Consumers must ignore the fields they do not know, so that fields can be added without breaking them.
 
+### Consuming the message
+
+The worker of the platform is the consumer of `persist-logs`. A consumer must follow these rules, which the worker follows:
+
+- **Acknowledge after the work.** Acknowledge a message only when its logs are stored, or when it has been handed over to a retry queue or to the dead-letter queue. The broker delivers a message again if the consumer stops before that.
+- **Be idempotent.** A message can be delivered twice. The `messageId` header is the identifier of the batch, and a batch that is already stored must be ignored.
+- **Reject what cannot be read.** A message that is not valid JSON, has no `messageId` that is a UUID, has an unsupported `schemaVersion`, has no logs, or carries an invalid log goes to the dead-letter queue without retrying.
+
+When the worker cannot store a message, it republishes it, with the same body and headers, to the exchange `ingestion`, and acknowledges the original only after the broker confirms the republication. It adds these headers:
+
+| Header | Meaning |
+|---|---|
+| `attempt` | How many retries the message has used. It is absent the first time. |
+| `failureReason` | Why the last failure happened: `unreadable`, `storage_rejected`, `storage_unavailable`, `unexpected` or `retries_exhausted`. |
+
+| Queue | Routing key | What it holds |
+|---|---|---|
+| `persist-logs` | `logs.received` | The messages to store. |
+| `persist-logs-retry-<seconds>s` | `logs.retry.<seconds>s` | Messages that failed for a reason that can pass. They wait the delay in the name and then return to `persist-logs`. There is one for each configured delay, and the worker creates them at startup. |
+| `persist-logs-dlq` | `logs.dead` | Messages that cannot be stored, or that used every attempt. They wait for a person. |
+
+The queues are created by two kinds of account. A provisioning account declares the topology at startup, and an execution account publishes and consumes and has no permission to create anything.
+
 ## Example
 
 A Python client, with the message classes generated from the `.proto` file:

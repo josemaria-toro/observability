@@ -4,7 +4,7 @@ import json
 
 from support import BILLING, SPAN_ID, TRACE_ID, make_log
 
-from observability.adapters.outbound.messaging.logs_received_message import LogsReceivedMessage
+from observability.adapters.common.messaging.logs_received_message import LogsReceivedMessage
 
 
 def test_valid_log_published_with_its_context() -> None:

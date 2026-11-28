@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 
 from observability.adapters.common.json_model import JsonModel
-from observability.adapters.outbound.messaging.log_entry_message import LogEntryMessage
+from observability.adapters.common.messaging.log_entry_message import LogEntryMessage
 from observability.domain.value_objects.application_context_value_object import (
     ApplicationContextValueObject,
 )
