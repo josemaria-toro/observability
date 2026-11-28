@@ -1,0 +1,193 @@
+# Spec Delta
+
+## Purpose
+
+Let applications send batches of logs to the platform through a gRPC API, so that every valid log is validated
+and handed over to the messaging broker for its later processing, without making the sender wait for it to be
+stored.
+
+## ADDED Requirements
+
+### Requirement: Batch ingestion through gRPC
+The system SHALL expose the method `IngestLogs` of the service `LogIngestionService`, in the gRPC package `observability.ingestion.v1`. A request carries one batch: the fields `application`, `environment`, `version` and `host`, shared by the whole batch, and a list of logs.
+
+#### Scenario: Send a batch of valid logs
+- **GIVEN** a batch with the application data and three valid logs
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the call finishes with the status `OK`
+
+### Requirement: Application data is not validated
+The system SHALL accept a batch whose `application`, `environment`, `version` or `host` is empty, and SHALL NOT check that the application or the environment exist.
+
+#### Scenario: Batch without application data
+- **GIVEN** a batch with empty `application`, `environment`, `version` and `host` and one valid log
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the log is processed correctly
+
+### Requirement: Required fields of a log
+A log MUST have a `timestamp`, a `level` and a non-empty `message`. The `timestamp` MUST be a well-formed date and time in UTC, and the `level` MUST be one of `DEBUG`, `INFO`, `WARN`, `ERROR` and `CRITICAL`. A log that does not meet this is invalid.
+
+#### Scenario: Log with an unknown level
+- **GIVEN** a log whose `level` is `VERBOSE`
+- **WHEN** the batch that contains it is ingested
+- **THEN** the log is invalid and is not published
+
+#### Scenario: Log without message
+- **GIVEN** a log whose `message` is empty
+- **WHEN** the batch that contains it is ingested
+- **THEN** the log is invalid and is not published
+
+#### Scenario: Log with a timestamp in the future
+- **GIVEN** a log with a well-formed `timestamp` that is later than the current time
+- **WHEN** the batch that contains it is ingested
+- **THEN** the log is valid and is published
+
+### Requirement: Trace identifiers
+A log MAY carry `traceId`, `spanId` and `parentSpanId`, following the W3C Trace Context format. A `traceId` MUST have 32 lowercase hexadecimal characters and a `spanId` or `parentSpanId` 16, and none of them can be made only of zeros. A `parentSpanId` MUST NOT be present without a `spanId`. A log that breaks this is invalid.
+
+#### Scenario: Log with a malformed trace identifier
+- **GIVEN** a log whose `traceId` has 31 hexadecimal characters
+- **WHEN** the batch that contains it is ingested
+- **THEN** the log is invalid and is not published
+
+#### Scenario: Log with a parent span and no span
+- **GIVEN** a log with a `parentSpanId` and no `spanId`
+- **WHEN** the batch that contains it is ingested
+- **THEN** the log is invalid and is not published
+
+#### Scenario: Log without trace identifiers
+- **GIVEN** a valid log with no `traceId`, `spanId` or `parentSpanId`
+- **WHEN** the batch that contains it is ingested
+- **THEN** the log is valid and is published
+
+### Requirement: Attributes of a log
+A log MAY carry `attributes`, a set of text keys with text values. The system SHALL publish the `attributes` of a valid log unchanged.
+
+#### Scenario: Log with attributes
+- **GIVEN** a valid log with the attribute `orderId` set to `1234`
+- **WHEN** the batch that contains it is ingested
+- **THEN** the published log keeps the attribute `orderId` with the value `1234`
+
+### Requirement: Invalid logs are ignored
+The system SHALL ignore each invalid log of a batch without rejecting the batch, and SHALL process the valid logs of the same batch.
+
+#### Scenario: Batch with valid and invalid logs
+- **GIVEN** a batch of five logs in which two are invalid
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the three valid logs are published and the call finishes with the status `OK`
+
+#### Scenario: Batch with only invalid logs
+- **GIVEN** a batch of two logs that are both invalid
+- **WHEN** the application calls `IngestLogs`
+- **THEN** nothing is published and the call finishes with the status `OK`
+
+### Requirement: Counters in the response
+The response of a successful call SHALL contain two numbers: the logs processed correctly and the logs that were not. It SHALL NOT contain any other detail about the logs that were not processed.
+
+#### Scenario: Batch with valid and invalid logs
+- **GIVEN** a batch of five logs in which two are invalid
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the response reports three logs processed correctly and two logs not processed
+
+#### Scenario: Batch with only valid logs
+- **GIVEN** a batch of four valid logs
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the response reports four logs processed correctly and zero logs not processed
+
+### Requirement: Maximum logs per batch
+The system SHALL reject a batch that has more logs than the configured maximum, with the status `RESOURCE_EXHAUSTED`, and SHALL publish none of its logs. The maximum is configurable between 1 and 100 and is 100 by default.
+
+#### Scenario: Batch over the maximum
+- **GIVEN** a maximum of 100 logs per batch
+- **WHEN** an application sends a batch of 101 logs
+- **THEN** the call finishes with the status `RESOURCE_EXHAUSTED` and no log is published
+
+#### Scenario: Batch at the maximum
+- **GIVEN** a maximum of 100 logs per batch
+- **WHEN** an application sends a batch of 100 valid logs
+- **THEN** the call finishes with the status `OK`
+
+### Requirement: Maximum size of a log
+The system SHALL treat a log larger than the configured maximum as invalid. The maximum is configurable and is 16 KiB by default.
+
+#### Scenario: Log over the maximum size
+- **GIVEN** a maximum log size of 16 KiB
+- **WHEN** a batch contains a valid log that takes 20 KiB
+- **THEN** the log is invalid and is not published
+
+### Requirement: Maximum size of a batch
+The system SHALL reject a request larger than the configured maximum size, with the status `RESOURCE_EXHAUSTED`, and SHALL publish none of its logs. The maximum is configurable and is 2 MiB by default.
+
+#### Scenario: Request over the maximum size
+- **GIVEN** a maximum request size of 2 MiB
+- **WHEN** an application sends a request of 3 MiB
+- **THEN** the call finishes with the status `RESOURCE_EXHAUSTED` and no log is published
+
+### Requirement: Empty or unreadable batch
+The system SHALL reject, with the status `INVALID_ARGUMENT`, a request that has no logs or that cannot be read as a batch of logs.
+
+#### Scenario: Batch without logs
+- **GIVEN** a batch with no logs
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the call finishes with the status `INVALID_ARGUMENT`
+
+### Requirement: Confirmed publication
+The system SHALL finish a call with the status `OK` only after the messaging broker has confirmed the publication of every valid log of the batch. If the broker does not confirm it, the system SHALL finish the call with the status `UNAVAILABLE`.
+
+#### Scenario: The broker is not available
+- **GIVEN** a messaging broker that does not confirm the publication
+- **WHEN** an application sends a batch of valid logs
+- **THEN** the call finishes with the status `UNAVAILABLE`
+
+### Requirement: Content of the published message
+The system SHALL publish each valid log with its fields, with the `application`, `environment`, `version` and `host` of its batch, and with the origin IP of the sender.
+
+#### Scenario: Valid log published with its context
+- **GIVEN** a batch from the application `billing` in the environment `prod` with one valid log
+- **WHEN** the application calls `IngestLogs`
+- **THEN** the published message contains the log, the application data of the batch and the origin IP
+
+### Requirement: Origin IP without a proxy
+The system SHALL take the origin IP from the address of the connection when the platform is configured to run without a proxy, and SHALL ignore any value for the origin IP that the sender provides.
+
+#### Scenario: Request that claims another IP
+- **GIVEN** a platform configured without a proxy
+- **WHEN** a client at `198.51.100.20` sends a batch with the header `X-Forwarded-For: 203.0.113.7`
+- **THEN** the published origin IP is `198.51.100.20`
+
+### Requirement: Origin IP behind a proxy
+The system SHALL take the origin IP from the configured request header when the platform is configured to run behind a proxy. The header name defaults to `X-Forwarded-For`, and the number of trusted proxies is configurable and counted from the right of the header.
+
+#### Scenario: Request through one trusted proxy
+- **GIVEN** a platform behind a proxy, with one trusted proxy
+- **WHEN** a request arrives with the header `X-Forwarded-For: 203.0.113.7, 10.0.0.2`
+- **THEN** the published origin IP is `203.0.113.7`
+
+### Requirement: Origin IP when the header is unusable
+The system SHALL take the origin IP from the address of the connection when the platform is configured to run behind a proxy and the configured header is missing or does not hold a valid address.
+
+#### Scenario: Missing header behind a proxy
+- **GIVEN** a platform behind a proxy
+- **WHEN** a request from `10.0.0.2` arrives without the configured header
+- **THEN** the published origin IP is `10.0.0.2`
+
+### Requirement: Registration of discarded logs
+The system SHALL, only when the registration is enabled, record how many logs of a batch were discarded and the reason for each one. The registration is configurable, and the counters of the response do not depend on it.
+
+#### Scenario: Registration enabled
+- **GIVEN** the registration of discarded logs enabled
+- **WHEN** a batch is ingested with one log that has an unknown level
+- **THEN** the system records one discarded log with the reason "invalid level"
+
+#### Scenario: Registration disabled
+- **GIVEN** the registration of discarded logs disabled
+- **WHEN** a batch is ingested with one log that has an unknown level
+- **THEN** the system records nothing about the discarded log and the response still reports one log not processed
+
+### Requirement: Valid configuration of the limits
+The system SHALL refuse to start when the configured maximum of logs per batch is outside the range from 1 to 100.
+
+#### Scenario: Maximum of logs above the range
+- **GIVEN** a configured maximum of 101 logs per batch
+- **WHEN** the system starts
+- **THEN** it does not start and reports that the value is out of range
