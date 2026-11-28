@@ -29,11 +29,11 @@ which is delivered before this change in its own PR.
 
 ## 4. Message to the broker
 
-- [ ] 4.1 Implement `LogsReceivedMessage` and its mapping from the command, with the application data, the origin IP and the logs. Cover "Valid log published with its context" with a unit test.
-- [ ] 4.2 Create the RabbitMQ definitions file `deploy/rabbitmq/definitions.json` with the virtual host `observability`, the durable direct exchange `ingestion`, the durable queue `persist-logs` and the binding with the routing key `logs.received`, and no users or passwords. Verify with an integration test that imports the file into RabbitMQ in a container and finds the four elements.
-- [ ] 4.3 Implement `RabbitMqLogsPublisher` with `aio-pika`: the topology declared in one module, persistent delivery, mandatory flag, publisher confirms and the timeout. Verify with an integration test against RabbitMQ in a container that a published message reaches the queue `persist-logs` of the virtual host `observability`.
-- [ ] 4.4 Verify with an integration test that the topology declared by the adapter and the one in the definitions file describe the same virtual host, exchange, queue and binding.
-- [ ] 4.5 Cover with integration tests that an unroutable message and a missing confirmation raise the publication error.
+- [x] 4.1 Implement `LogsReceivedMessage` and its mapping from the command, with the application data, the origin IP and the logs. Cover "Valid log published with its context" with a unit test.
+- [x] 4.2 Create the RabbitMQ definitions file `deploy/rabbitmq/definitions.json` with the virtual host `observability`, the durable direct exchange `ingestion`, the durable queue `persist-logs` and the binding with the routing key `logs.received`, and no users or passwords. Verify with an integration test that imports the file into RabbitMQ in a container and finds the four elements.
+- [x] 4.3 Implement `RabbitMqLogsPublisher` with `aio-pika`: the topology declared in one module, persistent delivery, mandatory flag, publisher confirms and the timeout. Verify with an integration test against RabbitMQ in a container that a published message reaches the queue `persist-logs` of the virtual host `observability`.
+- [x] 4.4 Verify with an integration test that the topology declared by the adapter and the one in the definitions file describe the same virtual host, exchange, queue and binding.
+- [x] 4.5 Cover with integration tests that an unroutable message and a missing confirmation raise the publication error.
 
 ## 5. gRPC adapter
 
