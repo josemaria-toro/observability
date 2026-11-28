@@ -11,3 +11,41 @@ repos:
         language: system
         stages: [commit-msg]
         always_run: true
+
+      # Quality gates of the Python guide (sections 1 and 6). They run with uv, so they use the locked
+      # versions of the tools. Unit tests only, so that the hook stays fast.
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --check
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: uv run mypy observability
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: lint-imports
+        name: hexagonal architecture contracts
+        entry: uv run lint-imports
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: class-layout
+        name: one type per file and member order
+        entry: python3 .harness/scripts/check_class_layout.py observability
+        language: system
+        types: [python]
+        files: ^observability/
+        pass_filenames: false
+      - id: unit-tests
+        name: pytest unit + coverage
+        entry: uv run pytest tests/unit --cov
+        language: system
+        pass_filenames: false
+        always_run: true
