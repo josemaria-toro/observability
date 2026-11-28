@@ -65,7 +65,7 @@ Nothing else is indexed: this change has no query, so any further index would be
 
 ### Idempotent storage
 
-One unit of work per message does two statements: `INSERT INTO log_batches ... ON CONFLICT (id) DO NOTHING`, and, only if that inserted one row, one `INSERT` for all the logs. The number of inserted rows, not a `RETURNING`, tells whether the batch is new: `RETURNING` needs the privilege to read, and the worker must not have it. A duplicate commits nothing and is acknowledged. Alternative: an identifier of the batch that the database generates, plus a unique `message_id`. It was rejected because it adds a column and an index to say what `id` already says.
+One unit of work per message does two statements: `INSERT INTO log_batches ... ON CONFLICT DO NOTHING`, and, only if that inserted one row, one `INSERT` for all the logs. The number of inserted rows, not a `RETURNING`, tells whether the batch is new: `RETURNING` needs the privilege to read, and the worker must not have it. For the same reason the conflict clause names no column: PostgreSQL requires the privilege to read the columns of a conflict target. The primary key is the only unique constraint of `log_batches`, so it is the only conflict possible. A duplicate commits nothing and is acknowledged. Alternative: an identifier of the batch that the database generates, plus a unique `message_id`. It was rejected because it adds a column and an index to say what `id` already says.
 
 ### Failures and retries
 
