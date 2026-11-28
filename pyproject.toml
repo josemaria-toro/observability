@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "aio-pika>=9.4,<10",
+    "grpcio>=1.66,<2",
+    "protobuf>=6.33.5,<7",
     "pydantic>=2.8,<3",
     "pydantic-settings>=2.6,<3",
 ]
@@ -19,6 +21,7 @@ module-root = ""
 
 [dependency-groups]
 dev = [
+  "grpcio-tools>=1.66",
   "import-linter>=2.0",
   "mypy>=1.10",
   "pip-audit>=2.7",
@@ -27,13 +30,15 @@ dev = [
   "pytest-cov>=5.0",
   "ruff>=0.6",
   "testcontainers>=4.8",
+  "types-protobuf>=7.35.1.20261122",
 ]
 
 [tool.ruff]
 line-length = 100
 target-version = "py314"
 # The harness scripts and hooks are not code of the platform: they follow their own conventions.
-extend-exclude = [".harness"]
+extend-exclude = [".harness", "observability/ingestion"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = [
@@ -53,6 +58,11 @@ convention = "google"
 strict = true
 python_version = "3.14"
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Generated from the .proto file: it is checked by regenerating it, not by the type checker.
+module = "observability.ingestion.*"
+ignore_errors = true
 
 [tool.importlinter]
 root_package = "observability"
@@ -88,6 +98,7 @@ markers = [
 [tool.coverage.run]
 source = ["observability"]
 branch = true
+omit = ["observability/ingestion/*"]
 
 [tool.coverage.report]
 fail_under = 80

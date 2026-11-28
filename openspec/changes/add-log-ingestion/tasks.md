@@ -37,10 +37,10 @@ which is delivered before this change in its own PR.
 
 ## 5. gRPC adapter
 
-- [ ] 5.1 Write the `.proto` contract in `proto/observability/ingestion/v1/` and the script that generates the stubs with `grpcio-tools`. Commit the generated stubs, exclude them from ruff, mypy and coverage, and verify with a unit test that regenerating them gives the committed files.
+- [x] 5.1 Write the `.proto` contract in `proto/observability/ingestion/v1/` and the script that generates the message classes with `grpcio-tools`. Commit the generated files, exclude them from ruff and coverage, and verify with a unit test that regenerating them gives the committed files.
 - [ ] 5.2 Implement `LogIngestionServicer`: translate the request into the command and the result into the response. Cover with an integration test that a call returns `OK` with the counters.
 - [ ] 5.3 Map the application errors to `RESOURCE_EXHAUSTED`, `INVALID_ARGUMENT` and `UNAVAILABLE`, and configure the maximum request size and the custom deserializer. Cover "Request over the maximum size" and the undecodable request with integration tests.
-- [ ] 5.4 Implement the origin IP resolution and cover "Request that claims another IP", "Request through one trusted proxy" and "Missing header behind a proxy" with unit tests of the resolver.
+- [ ] 5.4 Implement the origin IP resolution and cover "Request that claims another IP", "Request through one trusted proxy", "Request through two trusted proxies", "Header with fewer entries than trusted proxies" and "Missing header behind a proxy" with unit tests of the resolver.
 - [ ] 5.5 Wire everything in `bootstrap.py` and the server start. Verify with an end-to-end test that sends a batch through a real gRPC channel and reads the message from RabbitMQ.
 
 ## 6. Documentation

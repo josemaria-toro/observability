@@ -156,15 +156,25 @@ The system SHALL take the origin IP from the address of the connection when the 
 - **THEN** the published origin IP is `198.51.100.20`
 
 ### Requirement: Origin IP behind a proxy
-The system SHALL take the origin IP from the configured request header when the platform is configured to run behind a proxy. The header name defaults to `X-Forwarded-For`, and the number of trusted proxies is configurable and counted from the right of the header.
+The system SHALL take the origin IP from the configured request header when the platform is configured to run behind a proxy. The header name defaults to `X-Forwarded-For`. The number of trusted proxies is configurable, and the origin IP is the entry of the header at that position counted from the right.
 
 #### Scenario: Request through one trusted proxy
 - **GIVEN** a platform behind a proxy, with one trusted proxy
+- **WHEN** a request arrives with the header `X-Forwarded-For: 203.0.113.7`
+- **THEN** the published origin IP is `203.0.113.7`
+
+#### Scenario: Request through two trusted proxies
+- **GIVEN** a platform behind a proxy, with two trusted proxies
 - **WHEN** a request arrives with the header `X-Forwarded-For: 203.0.113.7, 10.0.0.2`
 - **THEN** the published origin IP is `203.0.113.7`
 
 ### Requirement: Origin IP when the header is unusable
-The system SHALL take the origin IP from the address of the connection when the platform is configured to run behind a proxy and the configured header is missing or does not hold a valid address.
+The system SHALL take the origin IP from the address of the connection when the platform is configured to run behind a proxy and the configured header is missing, has fewer entries than trusted proxies, or does not hold a valid address.
+
+#### Scenario: Header with fewer entries than trusted proxies
+- **GIVEN** a platform behind a proxy, with two trusted proxies
+- **WHEN** a request from `10.0.0.2` arrives with the header `X-Forwarded-For: 203.0.113.7`
+- **THEN** the published origin IP is `10.0.0.2`
 
 #### Scenario: Missing header behind a proxy
 - **GIVEN** a platform behind a proxy

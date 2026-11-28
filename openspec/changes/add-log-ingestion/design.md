@@ -47,12 +47,14 @@ because the rules would then be tested only through gRPC and the next ingestion 
 
 ### Contract
 
-The `.proto` file lives in `proto/observability/ingestion/v1/log_ingestion.proto`. The Python stubs are
-generated from it with `grpcio-tools` into `observability/ingestion/v1/`, the path that the generated imports
-expect. They are committed, because the CI installs and type checks the project without generating anything, and
-a unit test regenerates them in a temporary folder and fails if they differ from the committed ones. They are
-excluded from ruff, mypy and coverage. The API documentation under `docs/api/` links the `.proto` file
-instead of repeating it.
+The `.proto` file lives in `proto/observability/ingestion/v1/log_ingestion.proto`. Only the message classes are
+generated from it with `grpcio-tools`, into `observability/ingestion/v1/log_ingestion_pb2.py` and its `.pyi`
+file, the path that the generated code expects. The service is registered by hand with a generic gRPC handler,
+which is also where the custom request deserializer goes, so the generated service code, which defines several
+types in one file, is not needed. The generated files are committed, because the CI installs and type checks
+the project without generating anything, and a unit test regenerates them in a temporary folder and fails if
+they differ from the committed ones. They are excluded from ruff and from coverage. The API documentation under
+`docs/api/` links the `.proto` file instead of repeating it.
 
 - `timestamp` uses `google.protobuf.Timestamp`, which is always UTC. A missing value or a value out of the
   valid range makes the log invalid.
@@ -86,8 +88,10 @@ value, and the core never sees a header. The settings are `APP_INGESTION_BEHIND_
 `APP_INGESTION_TRUSTED_PROXIES` (integer of at least 1, required only when behind a proxy).
 
 - Without a proxy, the IP is taken from the peer address of the call.
-- Behind a proxy, the header is split by commas and the entry that is the configured number of positions from
-  the right is used, so only the proxies the platform trusts can add values. A missing header, or a value
+- Behind a proxy, the header is split by commas and the entry at the position of the configured number of
+  trusted proxies, counted from the right, is used: with one trusted proxy it is the last entry, and with two
+  it is the one before the last. Only the proxies that the platform trusts can add those entries. A missing
+  header, one with fewer entries than trusted proxies, or a value
   that is not an IP address, falls back to the peer address.
 
 ### Message to the broker
