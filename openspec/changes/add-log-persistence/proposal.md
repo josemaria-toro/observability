@@ -19,7 +19,7 @@ Out of scope:
 
 - Querying the logs and the portal.
 - Retention and the removal of old logs, and the partitioning of the table by time. The primary key of the logs table leaves that door open.
-- The retention of the origin IP, registered as technical debt in `docs/debt/`.
+- The retention of the origin IP, registered as functional debt in `docs/debt/`.
 - Deduplication of the batches that a client sends twice after a retry: the batch identifier is the `messageId`, so a new message is a new batch.
 - Authentication of the applications that send logs, which is already registered as technical debt.
 

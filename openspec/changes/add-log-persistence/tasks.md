@@ -48,11 +48,11 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 
 ## 8. Documentation
 
-- [ ] 8.1 Update the architecture overview: the worker and the database in the containers and components diagrams, and the data model with its indexes. Verify with `python3 .harness/scripts/check_docs_structure.py` that the diagrams have a title and an explanation.
-- [ ] 8.2 Write the use case `docs/use-cases/persist-logs.md`, with its error flows, and link it from `docs/README.md`.
-- [ ] 8.3 Update `docs/api/log-ingestion.md` with the consumption of the message: the retry and dead-letter queues, the header `attempt` and the accounts. Verify that `scripts/generate-api-spec.sh` leaves no difference.
-- [ ] 8.4 Register the retention of the origin IP as technical debt in `docs/debt/`, with its entry in the table of `docs/debt/README.md`.
-- [ ] 8.5 Document in the `README.md` the worker, the new settings, the migrations, the roles that the operator creates and `grants.sql`. Verify that every command it lists exists in the repository.
+- [x] 8.1 Update the architecture overview: the worker and the database in the containers and components diagrams, and the data model with its indexes. Verify with `python3 .harness/scripts/check_docs_structure.py` that the diagrams have a title and an explanation.
+- [x] 8.2 Write the use case `docs/use-cases/persist-logs.md`, with its error flows, and link it from `docs/README.md`.
+- [x] 8.3 Update `docs/api/log-ingestion.md` with the consumption of the message: the retry and dead-letter queues, the header `attempt` and the accounts. Verify that `scripts/generate-api-spec.sh` leaves no difference.
+- [x] 8.4 Register the retention of the origin IP as functional debt in `docs/debt/`, with its entry in the table of `docs/debt/README.md`.
+- [x] 8.5 Document in the `README.md` the worker, the new settings, the migrations, the roles that the operator creates and `grants.sql`. Verify that every command it lists exists in the repository.
 
 ## Workflow follow-up
 

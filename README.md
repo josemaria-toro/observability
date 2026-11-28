@@ -15,8 +15,9 @@ information.
 
 - Git.
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.14 and the dependencies of the project.
-- [RabbitMQ](https://www.rabbitmq.com/) 4, the messaging broker of the ingestion API.
-- Docker, to run the integration and end-to-end tests, which start a real RabbitMQ.
+- [RabbitMQ](https://www.rabbitmq.com/) 4, the messaging broker between the ingestion API and the worker.
+- [PostgreSQL](https://www.postgresql.org/) 17, where the worker stores the logs.
+- Docker, to run the integration and end-to-end tests, which start a real RabbitMQ and PostgreSQL.
 - Node.js and npm, to install the development tools.
 - [CodeGraph](https://github.com/colbymchenry/codegraph) (`npm install --global @colbymchenry/codegraph`).
 - [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`npm install --global @fission-ai/openspec`).
@@ -24,7 +25,7 @@ information.
 
 ## Getting started
 
-Only the ingestion of logs is implemented: a gRPC API that validates batches of logs and publishes them to RabbitMQ. To prepare the repository for development:
+The platform stores logs: a gRPC API validates batches of logs and publishes them to RabbitMQ, and a worker stores them in PostgreSQL. To prepare the repository for development:
 
 ```bash
 git clone https://github.com/josemaria-toro/observability.git
@@ -35,23 +36,56 @@ codegraph init
 pre-commit install
 ```
 
-To run the ingestion API, install the topology in RabbitMQ, give the service user access to the virtual host `observability`, set `APP_RABBITMQ_URL` and start it:
+### The broker
+
+Install the topology in RabbitMQ, and create two accounts for the virtual host `observability`:
 
 ```bash
 rabbitmqctl import_definitions deploy/rabbitmq/definitions.json
-uv run observability
 ```
 
-The definitions file creates the virtual host `observability`, the exchange `ingestion` and the queue `persist-logs`. It has no users or permissions: the operator creates the service user and grants it configure, write and read access to that virtual host. The contract of the API is in [docs/api/log-ingestion.md](docs/api/log-ingestion.md).
+The definitions file creates the virtual host, the exchange `ingestion`, the queue `persist-logs` and the dead-letter queue `persist-logs-dlq`. It has no users or permissions, so the operator creates them:
+
+- A **provisioning** account, with configure, write and read permission. The processes use it only at startup, to declare the topology, and the worker also creates its retry queues with it.
+- An **execution** account, with no permission to configure, write permission on the exchange `ingestion` and read permission on `persist-logs`. The processes publish and consume with it.
+
+### The database
+
+Create two roles and a database that the migration role owns, and apply the migrations with it:
+
+```bash
+APP_DATABASE_MIGRATION_URL=postgresql+asyncpg://<migration role>@<host>/observability uv run alembic upgrade head
+psql --dbname observability -v execution_role=<execution role> -f deploy/postgres/grants.sql
+```
+
+The **migration** role owns the tables and is used only by Alembic. The **execution** role is the one of the worker: `deploy/postgres/grants.sql` gives it permission only to insert into `log_batches` and `logs`, and it cannot read, update or delete. Run the grants again after a migration that adds a table that the worker writes to. The grants file is not part of the migrations on purpose, so that they hold nothing that depends on the environment.
+
+### The processes
+
+```bash
+uv run observability          # the ingestion API
+uv run observability-worker   # the worker that stores the logs
+```
+
+Both stop cleanly on `SIGTERM`: the worker finishes the messages it is processing first. The contract of the API is in [docs/api/log-ingestion.md](docs/api/log-ingestion.md), and the data model is in the [architecture overview](docs/architecture/overview.md).
 
 ## Configuration
 
-Every environment variable, with its meaning and a fictitious value, is documented in `.env.example`. They all start with `APP_`. `APP_RABBITMQ_URL` is required and holds the AMQP URL of the broker, including the virtual host, so keep it secret. The rest have safe defaults: the limits of a batch and of a log, the listen address, the proxy mode and the registration of discarded logs.
+Every environment variable, with its meaning and a fictitious value, is documented in `.env.example`. They all start with `APP_`. The URLs hold credentials, so keep them secret:
+
+- `APP_RABBITMQ_URL` and `APP_RABBITMQ_PROVISIONING_URL` are required by both processes: the AMQP URLs of the execution and of the provisioning account, with the virtual host.
+- `APP_DATABASE_URL` is required by the worker: the URL of the execution role of the database.
+- `APP_DATABASE_MIGRATION_URL` is used only by Alembic: the URL of the migration role. Without it, Alembic uses the local database of `alembic.ini`, which is meant for development and for the CI.
+
+The rest have safe defaults: the limits of a batch and of a log, the listen address, the proxy mode, the registration of discarded logs, the prefetch of the worker (10) and its retry delays (`10,60,600` seconds, so three attempts). A process that is missing a variable stops at startup and names it, without showing any value.
 
 ## Commands
 
 ```bash
 uv run observability                                   # run the ingestion API
+uv run observability-worker                            # run the worker that stores the logs
+uv run alembic upgrade head                            # apply the database migrations
+uv run alembic check                                   # check that the models and the migrations agree
 uv run ruff check . && uv run ruff format --check .   # lint and format
 uv run mypy observability                              # static typing
 uv run lint-imports                                    # hexagonal architecture contracts

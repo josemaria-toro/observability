@@ -50,7 +50,7 @@ The `Settings` class keeps the common and ingestion fields and gets the provisio
 - Dates are `timestamptz`, and every connection sets the session time zone to UTC (`server_settings={"timezone": "UTC"}` in `asyncpg`), so reading and `now()` agree whatever the server is set to.
 - The identifier of a log is a UUIDv7 from `uuid.uuid7()` of Python 3.14. A random UUID as the key of the table that grows the most would scatter the inserts through the index; a time-ordered one appends to it.
 - `created_at` and `updated_at` are filled by the application at the insert, with the same moment: a log never changes, and a trigger would add nothing.
-- The origin IP is stored as it arrives. Its retention is registered as technical debt, and it is never written to a log or a metric of the platform.
+- The origin IP is stored as it arrives. Its retention is registered as functional debt, and it is never written to a log or a metric of the platform.
 
 ### Indexes
 
