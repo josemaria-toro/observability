@@ -58,7 +58,7 @@ The `Settings` class keeps the common and ingestion fields and gets the provisio
 |---|---|---|
 | Primary key `(id)` | `log_batches` | Idempotency and the reference of the logs |
 | Primary key `(id, created_at)` | `logs` | Identity and partitioning |
-| `(application, environment, timestamp DESC)` | `logs` | The main query of the portal: the logs of an application and environment in a period |
+| `(application, environment, timestamp)` | `logs` | The main query of the portal: the logs of an application and environment in a period; a B-tree is read backwards, so a newest-first order needs no `DESC` in the index |
 | `(trace_id, timestamp)` where `trace_id` is not null | `logs` | Rebuilding a trace; partial because many logs have no trace |
 
 Nothing else is indexed: this change has no query, so any further index would be a guess that slows down the worker. The index by level, one on `attributes`, one on `logs.batch_id` and one on the text of the message are left for the change that adds the queries, where `EXPLAIN` on real data can justify them. Alternative: a single `logs` table with the batch data in every row. It was rejected because the idempotency would depend on a unique index that cannot coexist with partitioning by time.

@@ -44,7 +44,7 @@ dev = [
 line-length = 100
 target-version = "py314"
 # The harness scripts and hooks are not code of the platform: they follow their own conventions.
-extend-exclude = [".harness", "observability/ingestion"]
+extend-exclude = [".harness", "observability/ingestion", "migrations"]
 force-exclude = true
 
 [tool.ruff.lint]
