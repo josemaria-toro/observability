@@ -149,4 +149,6 @@ the broker library that the Python guide fixes.
   registration shows it when it is enabled.
 - **Trusting the proxy header** lets a client forge its IP if the trusted proxies are misconfigured → the
   default is no proxy, and the number of trusted proxies is mandatory when the proxy mode is on.
+- **The gRPC server has no TLS** and the applications are not authenticated → it is meant to run behind a
+  proxy or a load balancer that terminates TLS, and the authentication is registered as technical debt.
 - **Browsers cannot call gRPC directly** (ADR-0001) → out of scope here.
