@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **Type** | exception |
 | **Date** | 2026-11-28 |
 | **Deciders** | Platform architect |
