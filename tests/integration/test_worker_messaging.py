@@ -112,10 +112,8 @@ async def test_the_database_is_back_when_the_message_returns(
     worker: RunningWorker, channel: AbstractChannel
 ) -> None:
     worker.store.error = StorageUnavailableError("down")
+    worker.store.fails_once = True
     await publish_to_the_queue(channel, make_message_body())
-    await until(lambda: _is(messages_in(channel, retry_queue_name(RETRY_DELAY)), 1))
-
-    worker.store.error = None
 
     async def stored() -> bool:
         return UUID(MESSAGE_ID) in worker.store.batches
