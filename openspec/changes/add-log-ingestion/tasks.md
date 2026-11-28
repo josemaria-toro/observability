@@ -45,9 +45,9 @@ which is delivered before this change in its own PR.
 
 ## 6. Documentation
 
-- [ ] 6.1 Document the gRPC contract in `docs/api/` with a link to the `.proto` file, the statuses and the counters, and link it from `docs/README.md`. Verify with `python3 .harness/scripts/check_docs_structure.py`.
-- [ ] 6.2 Add the architecture overview with the C4 context and containers diagrams in Mermaid under `docs/architecture/`, linking ADR-0001, and link it from the index. Verify that the diagrams compile with the documentation check.
-- [ ] 6.3 Document the settings and the installation of the RabbitMQ definitions file in the `README.md`, and the new commands in its commands section. Verify that every command it lists exists in `pyproject.toml` or in the repository.
+- [x] 6.1 Document the gRPC contract in `docs/api/` with a link to the `.proto` file, the statuses and the counters, and link it from `docs/README.md`. Verify with `python3 .harness/scripts/check_docs_structure.py`.
+- [x] 6.2 Add the architecture overview with the C4 context and containers diagrams in Mermaid under `docs/architecture/`, linking ADR-0001, and link it from the index. Verify that the diagrams compile with the documentation check.
+- [x] 6.3 Document the settings and the installation of the RabbitMQ definitions file in the `README.md`, and the new commands in its commands section. Verify that every command it lists exists in `pyproject.toml` or in the repository.
 
 ## Workflow follow-up
 

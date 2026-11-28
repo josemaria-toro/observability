@@ -1,0 +1,124 @@
+# Log ingestion API
+
+This document describes the gRPC API that applications use to send logs, and the message that the platform publishes to the broker. It is for the developers of the applications that send logs and of the services that consume them.
+
+The specification is the [.proto file](log-ingestion-v1.proto). It is generated from the file in `proto/` by `scripts/generate-api-spec.sh`, and it is the source of truth of the contract. This page adds what the specification does not say: limits, errors and examples.
+
+## Method
+
+`observability.ingestion.v1.LogIngestionService/IngestLogs` receives one batch of logs from one application and answers with two counters.
+
+The server listens at the address in `APP_INGESTION_LISTEN_ADDRESS` and has no TLS: it is meant to be terminated by a proxy or a load balancer in front. The applications are not authenticated yet; see the [technical debt](../debt/authentication-of-log-ingestion.md).
+
+## Request
+
+| Field | Meaning |
+|---|---|
+| `application`, `environment`, `version`, `host` | Data of the sender, shared by the whole batch. They are not validated and can be empty. |
+| `logs` | The logs of the batch. At least one, and at most the configured maximum. |
+
+Each log has these fields:
+
+| Field | Required | Rule |
+|---|---|---|
+| `timestamp` | yes | A moment in UTC. A moment in the future is valid. |
+| `level` | yes | One of `DEBUG`, `INFO`, `WARN`, `ERROR` and `CRITICAL`. |
+| `message` | yes | Not empty. |
+| `trace_id` | no | 32 lowercase hexadecimal characters, not all zeros (W3C Trace Context). |
+| `span_id` | no | 16 lowercase hexadecimal characters, not all zeros. |
+| `parent_span_id` | no | Same format as `span_id`. It needs a `span_id`. |
+| `attributes` | no | Text keys with text values. They are published unchanged. |
+
+A log that breaks a rule is ignored; it does not make the batch fail. The `trace_id`, `span_id` and `parent_span_id` of the logs of a trace allow building its tree of dependencies.
+
+## Limits
+
+| Limit | Default | Setting | What happens when it is exceeded |
+|---|---|---|---|
+| Logs in a batch | 100 (from 1 to 100) | `APP_INGESTION_MAX_LOGS_PER_BATCH` | The batch is rejected with `RESOURCE_EXHAUSTED` |
+| Size of a log | 16 KiB | `APP_INGESTION_MAX_LOG_BYTES` | The log is ignored |
+| Size of a request | 2 MiB | `APP_INGESTION_MAX_REQUEST_BYTES` | The request is rejected with `RESOURCE_EXHAUSTED` |
+
+## Response and errors
+
+A processed batch answers `OK` with `processed_count`, the logs processed correctly, and `failed_count`, the logs that were not. Nothing else is said about the logs that were not processed.
+
+| Status | When | What to do |
+|---|---|---|
+| `OK` | The batch was processed. | Check `failed_count`: a value above zero means that some logs were invalid. |
+| `INVALID_ARGUMENT` | The request has no logs, or cannot be read as a batch of logs. | Fix the request. |
+| `RESOURCE_EXHAUSTED` | The batch has too many logs, or the request is too large. | Send smaller batches. |
+| `UNAVAILABLE` | The broker did not confirm the publication. | Send the batch again, with a delay between attempts. A retry can duplicate logs if the broker had stored the first attempt. |
+
+## Origin IP
+
+The platform adds the address the request came from to the published message. It never takes it from the request body.
+
+By default it is the address of the connection. When the platform runs behind a proxy (`APP_INGESTION_BEHIND_PROXY=true`), it is taken from the header in `APP_INGESTION_CLIENT_IP_HEADER` (`x-forwarded-for` by default), at the position of `APP_INGESTION_TRUSTED_PROXIES` counted from the right of the header. If the header is missing, has fewer entries or holds no valid address, the address of the connection is used.
+
+## Message published to the broker
+
+The valid logs of a batch travel in one persistent message, published with the routing key `logs.received` to the exchange `ingestion` of the virtual host `observability`. The platform creates the queue `persist-logs`, bound to that exchange, so the logs wait there until a consumer reads them.
+
+The headers of the message are `messageId`, `correlationId`, `timestamp`, `type` (always `logs.received`) and `schemaVersion`. The body is JSON in camelCase:
+
+```json
+{
+  "schemaVersion": 1,
+  "application": "billing",
+  "environment": "prod",
+  "version": "1.4.0",
+  "host": "node-1",
+  "originIp": "198.51.100.20",
+  "logs": [
+    {
+      "timestamp": "2026-11-28T10:00:00Z",
+      "level": "WARN",
+      "message": "payment delayed",
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "spanId": "00f067aa0ba902b7",
+      "parentSpanId": null,
+      "attributes": { "orderId": "1234" }
+    }
+  ]
+}
+```
+
+Consumers must ignore the fields they do not know, so that fields can be added without breaking them.
+
+## Example
+
+A Python client, with the message classes generated from the `.proto` file:
+
+```python
+import asyncio
+from datetime import UTC, datetime
+
+import grpc
+
+from observability.ingestion.v1.log_ingestion_pb2 import (
+    IngestLogsRequest,
+    IngestLogsResponse,
+    LogEntry,
+)
+
+
+async def send(address: str) -> IngestLogsResponse:
+    log = LogEntry(level="INFO", message="payment accepted")
+    log.timestamp.FromDatetime(datetime.now(UTC))
+    request = IngestLogsRequest(application="billing", environment="prod", logs=[log])
+    async with grpc.aio.insecure_channel(address) as channel:
+        call = channel.unary_unary(
+            "/observability.ingestion.v1.LogIngestionService/IngestLogs",
+            request_serializer=IngestLogsRequest.SerializeToString,
+            response_deserializer=IngestLogsResponse.FromString,
+        )
+        return await call(request)
+
+
+print(asyncio.run(send("localhost:50051")))
+```
+
+## Versioning
+
+The contract is versioned by the package of the `.proto` file (`v1`). A change that breaks the clients goes in a new package (`v2`), and the previous one is kept until the clients have moved. Breaking changes are documented here, with their version, before they are published.
