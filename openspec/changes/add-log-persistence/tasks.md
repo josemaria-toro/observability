@@ -20,9 +20,9 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 
 ## 4. Use case
 
-- [ ] 4.1 Create `PersistLogsCommand`, `PersistLogsResult`, the ports `LogBatchesRepository` and `UnitOfWork`, and the errors `StorageUnavailableError` and `StorageRejectedError`, with in-memory fakes. Verify with `uv run mypy observability`.
-- [ ] 4.2 Implement `PersistLogsUseCase`: store the batch and its logs in one unit of work, and treat a batch that already exists as a duplicate. Cover "Store the logs of a message", "Batch record of a message" and "A message is delivered twice" with unit tests.
-- [ ] 4.3 Cover with a unit test that the unit of work is not committed when the storage fails, as in "A log cannot be stored".
+- [x] 4.1 Create `PersistLogsCommand`, `PersistLogsResult`, the ports `LogBatchesRepository` and `UnitOfWork`, and the errors `StorageUnavailableError` and `StorageRejectedError`, with in-memory fakes. Verify with `uv run mypy observability`.
+- [x] 4.2 Implement `PersistLogsUseCase`: store the batch and its logs in one unit of work, and treat a batch that already exists as a duplicate. Cover "Store the logs of a message", "Batch record of a message" and "A message is delivered twice" with unit tests.
+- [x] 4.3 Cover with a unit test that the unit of work is not committed when the storage fails, as in "A log cannot be stored".
 
 ## 5. Persistence
 

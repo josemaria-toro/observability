@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from uuid import UUID
 
 from observability.application.errors.logs_not_published_error import LogsNotPublishedError
 from observability.domain.enums.discard_reason import DiscardReason
@@ -49,3 +50,70 @@ class InMemoryDiscardedLogsService:
 
     def record(self, discarded: Mapping[DiscardReason, int]) -> None:
         self.records.append(Counter(discarded))
+
+
+class StoredBatch:
+    def __init__(
+        self,
+        batch_id: UUID,
+        context: ApplicationContextValueObject,
+        origin_ip: str | None,
+        logs: Sequence[LogEntryValueObject],
+    ) -> None:
+        self.batch_id = batch_id
+        self.context = context
+        self.origin_ip = origin_ip
+        self.logs = logs
+
+
+class InMemoryLogStore:
+    """The committed batches, shared by the transactions, with an optional failure to inject."""
+
+    def __init__(self, error: BaseException | None = None) -> None:
+        self.batches: dict[UUID, StoredBatch] = {}
+        self.error = error
+        self.commits = 0
+
+    def unit_of_work(self) -> InMemoryUnitOfWork:
+        return InMemoryUnitOfWork(self)
+
+
+class InMemoryLogBatchesRepository:
+    def __init__(self, unit_of_work: InMemoryUnitOfWork) -> None:
+        self._unit_of_work = unit_of_work
+
+    async def add(
+        self,
+        batch_id: UUID,
+        context: ApplicationContextValueObject,
+        origin_ip: str | None,
+        logs: Sequence[LogEntryValueObject],
+    ) -> bool:
+        store = self._unit_of_work.store
+        if batch_id in store.batches:
+            return False
+        self._unit_of_work.pending.append(StoredBatch(batch_id, context, origin_ip, logs))
+        if store.error is not None:
+            raise store.error
+        return True
+
+
+class InMemoryUnitOfWork:
+    """A transaction that stores nothing unless it is committed."""
+
+    def __init__(self, store: InMemoryLogStore) -> None:
+        self.store = store
+        self.pending: list[StoredBatch] = []
+        self.log_batches = InMemoryLogBatchesRepository(self)
+
+    async def __aenter__(self) -> InMemoryUnitOfWork:
+        return self
+
+    async def __aexit__(self, *error: object) -> None:
+        self.pending = []
+
+    async def commit(self) -> None:
+        self.store.commits += 1
+        for batch in self.pending:
+            self.store.batches[batch.batch_id] = batch
+        self.pending = []
