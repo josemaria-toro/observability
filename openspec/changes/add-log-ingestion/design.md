@@ -33,21 +33,26 @@ Following the Python guide, in a flat package `observability` at the root of the
 | Layer | Piece | Role |
 |---|---|---|
 | `adapters/inbound/grpc/` | `LogIngestionServicer` | Translates the request into `IngestLogsCommand`, calls its handler and maps errors to gRPC statuses |
-| `application/commands/ingest_logs/` | `IngestLogsCommand`, `IngestLogsUseCase`, `IngestLogsResult` | Checks the batch limit, validates each log, publishes the valid ones and counts |
-| `application/ports/` | `LogsPublisher`, `DiscardedLogsRecorder` | What the use case needs from the outside, in the language of the business |
-| `domain/value_objects/` | `LogEntryValueObject`, `TraceContextValueObject` | The rules of a valid log (fields, level, W3C identifiers) with the standard library only |
+| `application/commands/ingest_logs/` | `IngestLogsCommand`, `IngestLogEntryCommand`, `IngestLogsUseCase` | Checks the batch limit, validates each log, publishes the valid ones and counts |
+| `application/results/` | `IngestLogsResult` | The two counters. It has its own directory because a result fits no role directory of the guide |
+| `application/ports/` | `LogsPublisher`, `DiscardedLogsService` | What the use case needs from the outside, in the language of the business |
+| `domain/value_objects/` | `LogEntryValueObject`, `TraceContextValueObject`, `ApplicationContextValueObject` | The rules of a valid log (fields, level, W3C identifiers) with the standard library only |
+| `domain/enums/` | `LogLevel`, `DiscardReason` | The allowed levels and the reasons for which a log is discarded |
 | `adapters/outbound/messaging/` | `RabbitMqLogsPublisher` | Publishes with `aio-pika` |
-| `adapters/outbound/` | `LoggingDiscardedLogsRecorder`, `NullDiscardedLogsRecorder` | Record the discards, or do nothing |
+| `adapters/outbound/` | `LoggingDiscardedLogsService`, `NullDiscardedLogsService` | Record the discards, or do nothing |
 
-`bootstrap.py` picks the recorder from the configuration, so the use case never reads a flag. The domain does
+`bootstrap.py` picks the discarded logs service from the configuration, so the use case never reads a flag. The domain does
 not import gRPC, Protocol Buffers or `aio-pika`. Alternative: validating in the adapter. It was rejected
 because the rules would then be tested only through gRPC and the next ingestion channel would copy them.
 
 ### Contract
 
-The `.proto` file lives in `proto/observability/ingestion/v1/log_ingestion.proto`, and the Python stubs are
-generated from it with `grpcio-tools` and are not committed. The API documentation under `docs/api/` links the
-`.proto` file instead of repeating it.
+The `.proto` file lives in `proto/observability/ingestion/v1/log_ingestion.proto`. The Python stubs are
+generated from it with `grpcio-tools` into `observability/ingestion/v1/`, the path that the generated imports
+expect. They are committed, because the CI installs and type checks the project without generating anything, and
+a unit test regenerates them in a temporary folder and fails if they differ from the committed ones. They are
+excluded from ruff, mypy and coverage. The API documentation under `docs/api/` links the `.proto` file
+instead of repeating it.
 
 - `timestamp` uses `google.protobuf.Timestamp`, which is always UTC. A missing value or a value out of the
   valid range makes the log invalid.
@@ -119,7 +124,7 @@ guide that would need its own `exception` ADR.
 
 ### Registration of discarded logs
 
-`APP_INGESTION_RECORD_DISCARDED_LOGS` (default `false`) chooses the recorder. The enabled recorder writes one
+`APP_INGESTION_RECORD_DISCARDED_LOGS` (default `false`) chooses the service. The enabled service writes one
 structured entry in the platform's own logs per batch, with the number of discarded logs by reason (missing
 message, unknown level, malformed identifier, oversized log). It never writes the content of a log or the
 origin IP, because the Python guide forbids personal data in logs.
@@ -137,7 +142,7 @@ the broker library that the Python guide fixes.
 - **A retry after an `UNAVAILABLE` can duplicate logs** if the broker confirmed the message but the answer was
   lost → accepted for now, because deduplication needs an identifier per log, which is a later change.
 - **A misconfigured client can lose all its logs without a signal** → the response counters show it, and the
-  recorder shows it when it is enabled.
+  registration shows it when it is enabled.
 - **Trusting the proxy header** lets a client forge its IP if the trusted proxies are misconfigured → the
   default is no proxy, and the number of trusted proxies is mandatory when the proxy mode is on.
 - **Browsers cannot call gRPC directly** (ADR-0001) → out of scope here.

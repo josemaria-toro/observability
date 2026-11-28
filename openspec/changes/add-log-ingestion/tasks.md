@@ -9,9 +9,9 @@ which is delivered before this change in its own PR.
 
 ## 1. Domain rules of a log
 
-- [ ] 1.1 Implement `LogEntryValueObject` with the required fields, the five levels and the non-empty message, and cover "Log with an unknown level", "Log without message" and "Log with a timestamp in the future" with unit tests.
-- [ ] 1.2 Implement `TraceContextValueObject` with the W3C formats and cover "Log with a malformed trace identifier", "Log with a parent span and no span" and "Log without trace identifiers" with unit tests.
-- [ ] 1.3 Keep the attributes of a valid log unchanged and cover "Log with attributes" with a unit test.
+- [x] 1.1 Implement `LogEntryValueObject` with the required fields, the five levels and the non-empty message, and cover "Log with an unknown level", "Log without message" and "Log with a timestamp in the future" with unit tests.
+- [x] 1.2 Implement `TraceContextValueObject` with the W3C formats and cover "Log with a malformed trace identifier", "Log with a parent span and no span" and "Log without trace identifiers" with unit tests.
+- [x] 1.3 Keep the attributes of a valid log unchanged and cover "Log with attributes" with a unit test.
 
 ## 2. Settings
 
@@ -20,12 +20,12 @@ which is delivered before this change in its own PR.
 
 ## 3. Use case
 
-- [ ] 3.1 Create `IngestLogsCommand`, `IngestLogsResult` and the ports `LogsPublisher` and `DiscardedLogsRecorder`, with in-memory fakes for the tests. Verify with `uv run mypy observability`.
+- [ ] 3.1 Create `IngestLogsCommand`, `IngestLogEntryCommand`, `IngestLogsResult` and the ports `LogsPublisher` and `DiscardedLogsService`, with in-memory fakes for the tests. Verify with `uv run mypy observability`.
 - [ ] 3.2 Implement `IngestLogsUseCase`: validate each log, ignore the invalid ones and publish the valid ones in one message. Cover "Send a batch of valid logs", "Batch without application data", "Batch with valid and invalid logs" and "Batch with only invalid logs" with unit tests.
 - [ ] 3.3 Return the two counters and cover "Batch with valid and invalid logs" and "Batch with only valid logs" of the counters requirement with unit tests.
 - [ ] 3.4 Reject a batch over the maximum of logs, an empty batch and a log over the maximum size. Cover "Batch over the maximum", "Batch at the maximum", "Log over the maximum size" and "Batch without logs" with unit tests.
 - [ ] 3.5 Map a failed publication to an application error and cover "The broker is not available" with a unit test that uses a fake publisher that fails.
-- [ ] 3.6 Call the recorder only with reasons and counts, never with log content or the origin IP. Cover "Registration enabled" and "Registration disabled" with unit tests.
+- [ ] 3.6 Call the discarded logs service only with reasons and counts, never with log content or the origin IP. Cover "Registration enabled" and "Registration disabled" with unit tests.
 
 ## 4. Message to the broker
 
@@ -37,7 +37,7 @@ which is delivered before this change in its own PR.
 
 ## 5. gRPC adapter
 
-- [ ] 5.1 Write the `.proto` contract in `proto/observability/ingestion/v1/` and the script that generates the stubs with `grpcio-tools`. Verify that the generated stubs import and that the generated files are ignored by git.
+- [ ] 5.1 Write the `.proto` contract in `proto/observability/ingestion/v1/` and the script that generates the stubs with `grpcio-tools`. Commit the generated stubs, exclude them from ruff, mypy and coverage, and verify with a unit test that regenerating them gives the committed files.
 - [ ] 5.2 Implement `LogIngestionServicer`: translate the request into the command and the result into the response. Cover with an integration test that a call returns `OK` with the counters.
 - [ ] 5.3 Map the application errors to `RESOURCE_EXHAUSTED`, `INVALID_ARGUMENT` and `UNAVAILABLE`, and configure the maximum request size and the custom deserializer. Cover "Request over the maximum size" and the undecodable request with integration tests.
 - [ ] 5.4 Implement the origin IP resolution and cover "Request that claims another IP", "Request through one trusted proxy" and "Missing header behind a proxy" with unit tests of the resolver.
