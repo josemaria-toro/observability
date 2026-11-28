@@ -20,12 +20,12 @@ which is delivered before this change in its own PR.
 
 ## 3. Use case
 
-- [ ] 3.1 Create `IngestLogsCommand`, `IngestLogEntryCommand`, `IngestLogsResult` and the ports `LogsPublisher` and `DiscardedLogsService`, with in-memory fakes for the tests. Verify with `uv run mypy observability`.
-- [ ] 3.2 Implement `IngestLogsUseCase`: validate each log, ignore the invalid ones and publish the valid ones in one message. Cover "Send a batch of valid logs", "Batch without application data", "Batch with valid and invalid logs" and "Batch with only invalid logs" with unit tests.
-- [ ] 3.3 Return the two counters and cover "Batch with valid and invalid logs" and "Batch with only valid logs" of the counters requirement with unit tests.
-- [ ] 3.4 Reject a batch over the maximum of logs, an empty batch and a log over the maximum size. Cover "Batch over the maximum", "Batch at the maximum", "Log over the maximum size" and "Batch without logs" with unit tests.
-- [ ] 3.5 Map a failed publication to an application error and cover "The broker is not available" with a unit test that uses a fake publisher that fails.
-- [ ] 3.6 Call the discarded logs service only with reasons and counts, never with log content or the origin IP. Cover "Registration enabled" and "Registration disabled" with unit tests.
+- [x] 3.1 Create `IngestLogsCommand`, `IngestLogEntryCommand`, `IngestLogsResult` and the ports `LogsPublisher` and `DiscardedLogsService`, with in-memory fakes for the tests. Verify with `uv run mypy observability`.
+- [x] 3.2 Implement `IngestLogsUseCase`: validate each log, ignore the invalid ones and publish the valid ones in one message. Cover "Send a batch of valid logs", "Batch without application data", "Batch with valid and invalid logs" and "Batch with only invalid logs" with unit tests.
+- [x] 3.3 Return the two counters and cover "Batch with valid and invalid logs" and "Batch with only valid logs" of the counters requirement with unit tests.
+- [x] 3.4 Reject a batch over the maximum of logs, an empty batch and a log over the maximum size. Cover "Batch over the maximum", "Batch at the maximum", "Log over the maximum size" and "Batch without logs" with unit tests.
+- [x] 3.5 Map a failed publication to an application error and cover "The broker is not available" with a unit test that uses a fake publisher that fails.
+- [x] 3.6 Call the discarded logs service only with reasons and counts, never with log content or the origin IP. Cover "Registration enabled" and "Registration disabled" with unit tests.
 
 ## 4. Message to the broker
 
