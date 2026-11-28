@@ -1,4 +1,3 @@
 [codespell]
 # English dictionary over the project documentation (documentation guide, section 13).
 skip = .git,.codegraph,node_modules,*.lock,*.svg,*.json
-ignore-words-list =
