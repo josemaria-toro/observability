@@ -5,9 +5,8 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from support import BILLING, SPAN_ID, TRACE_ID, make_log
+from support import BILLING, SPAN_ID, TRACE_ID, make_message_body
 
-from observability.adapters.common.messaging.logs_received_message import LogsReceivedMessage
 from observability.adapters.inbound.workers.received_message_reader import ReceivedMessageReader
 from observability.adapters.inbound.workers.unreadable_message_error import UnreadableMessageError
 
@@ -16,13 +15,7 @@ HEADERS = {"messageId": MESSAGE_ID}
 
 
 def body(**changes: Any) -> bytes:
-    content = json.loads(
-        LogsReceivedMessage.from_batch(BILLING, "198.51.100.20", [make_log()]).model_dump_json(
-            by_alias=True
-        )
-    )
-    content.update(changes)
-    return json.dumps(content).encode()
+    return make_message_body(**changes)
 
 
 def read(raw: bytes, headers: dict[str, Any] | None = None) -> Any:

@@ -38,7 +38,7 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 - [x] 6.1 Implement `ReceivedMessageReader`. Cover "Message that is not JSON", "Message with an unsupported schema version" and "Message with an invalid log" with unit tests, and a message without a `messageId` that is a UUID.
 - [x] 6.2 Implement `FailedMessageHandler`: a retry queue by attempt, then the dead-letter queue, the header `attempt`, the confirmation of the republication and `failureReason`. Cover "The database is unavailable at the first attempt", "The last attempt fails", "The database rejects the data" and "The broker refuses the republication" with unit tests that use a fake exchange.
 - [x] 6.3 Implement the declaration of the retry queues from the configured delays. Cover "A delay is changed" with an integration test that starts with other delays and checks that no error occurs and that the old queue stays.
-- [ ] 6.4 Implement `PersistLogsConsumer`: prefetch, the processing of each message with the use case, the acknowledgment after the storage and the orderly shutdown. Cover "The worker stops before the storage is committed" and "Termination signal while processing" with unit tests.
+- [x] 6.4 Implement `PersistLogsConsumer`: prefetch, the processing of each message with the use case, the acknowledgment after the storage and the orderly shutdown. Cover "The worker stops before the storage is committed" and "Termination signal while processing" with unit tests.
 
 ## 7. The worker process
 

@@ -155,3 +155,18 @@ class RecordingExchange:
         if self.error is not None:
             raise self.error
         self.published.append((message, routing_key, options))
+
+
+class FakeQueue:
+    """A queue that keeps its consumer and records that it was cancelled."""
+
+    def __init__(self) -> None:
+        self.callback: Any = None
+        self.cancelled: list[str] = []
+
+    async def consume(self, callback: Any) -> str:
+        self.callback = callback
+        return "consumer-1"
+
+    async def cancel(self, tag: str) -> None:
+        self.cancelled.append(tag)
