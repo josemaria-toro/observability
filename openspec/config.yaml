@@ -2,6 +2,11 @@ schema: spec-driven
 
 # Rules come from the OpenSpec guide (.harness/guides/openspec.md). The guide wins if this file differs.
 context: |
+  Project: observability. An observability platform where applications register logs, errors, metrics,
+  requests, dependencies on other systems, page views and similar events, plus a portal to monitor everything
+  that happens in those applications.
+  Architecture: asynchronous; messaging brokers avoid bottlenecks, and a database persists and serves the data.
+
   Language: English. Every OpenSpec artifact (this configuration, specs, proposals, designs, tasks) is written
   in English, without mixing languages. Keep the OpenSpec structural headings (Requirement, Scenario, ADDED,
   MODIFIED, REMOVED, GIVEN, WHEN, THEN) and the SHALL/MUST/SHOULD/MAY keywords exactly as the tool defines them.
