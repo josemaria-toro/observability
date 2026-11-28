@@ -73,6 +73,7 @@ class InMemoryLogStore:
     def __init__(self, error: BaseException | None = None) -> None:
         self.batches: dict[UUID, StoredBatch] = {}
         self.error = error
+        self.fails_once = False
         self.commits = 0
 
     def unit_of_work(self) -> InMemoryUnitOfWork:
@@ -95,7 +96,10 @@ class InMemoryLogBatchesRepository:
             return False
         self._unit_of_work.pending.append(StoredBatch(batch_id, context, origin_ip, logs))
         if store.error is not None:
-            raise store.error
+            error = store.error
+            if store.fails_once:
+                store.error = None
+            raise error
         return True
 
 
