@@ -6,6 +6,7 @@ import signal
 
 from aio_pika import connect_robust
 
+from observability.adapters.common.messaging.rabbit_mq_topology import declare_topology
 from observability.adapters.inbound.grpc.log_ingestion_server import create_server
 from observability.adapters.inbound.grpc.log_ingestion_servicer import LogIngestionServicer
 from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
@@ -18,7 +19,6 @@ from observability.adapters.outbound.discarded_logs.null_discarded_logs_service 
 from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
     RabbitMqLogsPublisher,
 )
-from observability.adapters.outbound.messaging.rabbit_mq_topology import declare_topology
 from observability.application.commands.ingest_logs.ingest_logs_use_case import IngestLogsUseCase
 from observability.application.ports.discarded_logs_service import DiscardedLogsService
 from observability.settings import Settings

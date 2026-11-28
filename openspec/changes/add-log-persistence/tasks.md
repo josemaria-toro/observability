@@ -10,8 +10,8 @@ Every scenario of `specs/log-persistence/spec.md` and `specs/log-ingestion/spec.
 
 ## 2. Shared messaging code
 
-- [ ] 2.1 Move `LogsReceivedMessage`, `LogEntryMessage`, the names of the topology and its declaration from `adapters/outbound/messaging/` to `adapters/common/messaging/`, and update the imports. Verify that the existing unit and integration tests pass unchanged, and that `lint-imports` and the class layout checker pass.
-- [ ] 2.2 Add the dead-letter queue `persist-logs-dlq`, bound to `ingestion` with the routing key `logs.dead`, to `deploy/rabbitmq/definitions.json` and to the declaration in code. Verify that the unit test that compares the code with the definitions file covers it.
+- [x] 2.1 Move `LogsReceivedMessage`, `LogEntryMessage`, the names of the topology and its declaration from `adapters/outbound/messaging/` to `adapters/common/messaging/`, and update the imports. Verify that the existing unit and integration tests pass unchanged, and that `lint-imports` and the class layout checker pass.
+- [x] 2.2 Add the dead-letter queue `persist-logs-dlq`, bound to `ingestion` with the routing key `logs.dead`, to `deploy/rabbitmq/definitions.json` and to the declaration in code. Verify that the unit test that compares the code with the definitions file covers it.
 
 ## 3. Broker accounts of the ingestion API
 

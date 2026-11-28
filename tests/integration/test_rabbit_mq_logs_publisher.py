@@ -7,14 +7,14 @@ from aio_pika import DeliveryMode, ExchangeType, Message
 from aio_pika.abc import AbstractChannel
 from support import BILLING, make_log
 
-from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
-    RabbitMqLogsPublisher,
-)
-from observability.adapters.outbound.messaging.rabbit_mq_topology import (
+from observability.adapters.common.messaging.rabbit_mq_topology import (
     EXCHANGE_NAME,
     QUEUE_NAME,
     ROUTING_KEY,
     declare_topology,
+)
+from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
+    RabbitMqLogsPublisher,
 )
 from observability.application.errors.logs_not_published_error import LogsNotPublishedError
 

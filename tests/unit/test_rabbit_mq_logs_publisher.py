@@ -9,7 +9,7 @@ from aio_pika import DeliveryMode, Message
 from aio_pika.exceptions import AMQPError, ChannelInvalidStateError
 from support import BILLING, make_log
 
-from observability.adapters.outbound.messaging import rabbit_mq_topology
+from observability.adapters.common.messaging import rabbit_mq_topology
 from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
     RabbitMqLogsPublisher,
 )
@@ -89,18 +89,27 @@ def test_the_topology_of_the_adapter_matches_the_definitions_file() -> None:
         "direct",
         True,
     )
-    (queue,) = definitions["queues"]
-    assert (queue["name"], queue["vhost"], queue["durable"]) == (
-        rabbit_mq_topology.QUEUE_NAME,
-        vhost,
-        True,
-    )
-    (binding,) = definitions["bindings"]
-    assert (binding["source"], binding["destination"], binding["routing_key"]) == (
-        rabbit_mq_topology.EXCHANGE_NAME,
-        rabbit_mq_topology.QUEUE_NAME,
-        rabbit_mq_topology.ROUTING_KEY,
-    )
+    queues = {(item["name"], item["vhost"], item["durable"]) for item in definitions["queues"]}
+    assert queues == {
+        (rabbit_mq_topology.QUEUE_NAME, vhost, True),
+        (rabbit_mq_topology.DEAD_LETTER_QUEUE_NAME, vhost, True),
+    }
+    bindings = {
+        (item["source"], item["destination"], item["routing_key"])
+        for item in definitions["bindings"]
+    }
+    assert bindings == {
+        (
+            rabbit_mq_topology.EXCHANGE_NAME,
+            rabbit_mq_topology.QUEUE_NAME,
+            rabbit_mq_topology.ROUTING_KEY,
+        ),
+        (
+            rabbit_mq_topology.EXCHANGE_NAME,
+            rabbit_mq_topology.DEAD_LETTER_QUEUE_NAME,
+            rabbit_mq_topology.DEAD_LETTER_ROUTING_KEY,
+        ),
+    }
 
 
 def test_the_definitions_file_holds_no_users_or_permissions() -> None:

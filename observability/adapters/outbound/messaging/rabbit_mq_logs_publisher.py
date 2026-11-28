@@ -8,8 +8,8 @@ from aio_pika import DeliveryMode, Message
 from aio_pika.abc import AbstractExchange
 from aio_pika.exceptions import AMQPError, ChannelInvalidStateError
 
-from observability.adapters.outbound.messaging.logs_received_message import LogsReceivedMessage
-from observability.adapters.outbound.messaging.rabbit_mq_topology import ROUTING_KEY
+from observability.adapters.common.messaging.logs_received_message import LogsReceivedMessage
+from observability.adapters.common.messaging.rabbit_mq_topology import ROUTING_KEY
 from observability.application.errors.logs_not_published_error import LogsNotPublishedError
 from observability.domain.value_objects.application_context_value_object import (
     ApplicationContextValueObject,
