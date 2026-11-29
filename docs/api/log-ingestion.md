@@ -14,7 +14,8 @@ The server listens at the address in `APP_INGESTION_LISTEN_ADDRESS` and has no T
 
 | Field | Meaning |
 |---|---|
-| `application`, `environment`, `version`, `host` | Data of the sender, shared by the whole batch. They are not validated and can be empty. Their NUL characters are removed. |
+| `application`, `version`, `host` | Data of the sender, shared by the whole batch. They are not validated and can be empty. Their NUL characters are removed. |
+| `environment` | Where the application runs: `dev`, `int`, `uat` or `pro`. See [Environment](#environment). |
 | `logs` | The logs of the batch. At least one, and at most the configured maximum. |
 
 Each log has these fields:
@@ -52,6 +53,12 @@ A processed batch answers `OK` with `processed_count`, the logs processed correc
 | `RESOURCE_EXHAUSTED` | The batch has too many logs, or the request is too large. | Send smaller batches. |
 | `UNAVAILABLE` | The broker did not confirm the publication. | Send the batch again, with a delay between attempts. A retry can duplicate logs if the broker had stored the first attempt. |
 
+## Environment
+
+The `environment` of a batch is always one of `dev`, `int`, `uat` and `pro`. The platform reads the value that the application sends after removing its NUL characters and the spaces at both ends, and ignoring the case, so ` Dev ` is `dev`. If the value is empty, or is none of the four, such as `staging` or `production`, the platform uses `pro`.
+
+The replacement is silent: the response does not say that it happened, and the original value is not kept. An application that is not in production must send one of the other three values, or its logs are stored as the ones of production.
+
 ## Origin IP
 
 The platform adds the address the request came from to the published message. It never takes it from the request body.
@@ -68,7 +75,7 @@ The headers of the message are `messageId`, `correlationId`, `timestamp`, `type`
 {
   "schemaVersion": 1,
   "application": "billing",
-  "environment": "prod",
+  "environment": "pro",
   "version": "1.4.0",
   "host": "node-1",
   "originIp": "198.51.100.20",
@@ -131,7 +138,7 @@ from observability.ingestion.v1.log_ingestion_pb2 import (
 async def send(address: str) -> IngestLogsResponse:
     log = LogEntry(level="INFO", message="payment accepted")
     log.timestamp.FromDatetime(datetime.now(UTC))
-    request = IngestLogsRequest(application="billing", environment="prod", logs=[log])
+    request = IngestLogsRequest(application="billing", environment="pro", logs=[log])
     async with grpc.aio.insecure_channel(address) as channel:
         call = channel.unary_unary(
             "/observability.ingestion.v1.LogIngestionService/IngestLogs",
