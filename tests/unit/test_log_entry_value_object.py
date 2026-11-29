@@ -83,3 +83,35 @@ def test_log_with_attributes() -> None:
     log = make_log(attributes={"orderId": "1234"})
 
     assert log.attributes == {"orderId": "1234"}
+
+
+def test_message_with_a_nul_character() -> None:
+    assert make_log(message="pay\x00ment late").message == "payment late"
+
+
+def test_attribute_with_a_nul_character_in_its_value() -> None:
+    assert make_log(attributes={"orderId": "12\x0034"}).attributes == {"orderId": "1234"}
+
+
+def test_attribute_with_a_nul_character_in_its_key() -> None:
+    assert make_log(attributes={"order\x00Id": "1234"}).attributes == {"orderId": "1234"}
+
+
+def test_text_without_nul_characters() -> None:
+    log = make_log(message="payment late", attributes={"orderId": "1234"})
+
+    assert (log.message, log.attributes) == ("payment late", {"orderId": "1234"})
+
+
+def test_log_whose_message_is_only_nul_characters() -> None:
+    with pytest.raises(InvalidLogError) as error:
+        make_log(message="\x00\x00")
+
+    assert error.value.reason is DiscardReason.MISSING_MESSAGE
+
+
+def test_two_keys_that_differ_only_by_a_nul_character() -> None:
+    with pytest.raises(InvalidLogError) as error:
+        make_log(attributes={"order": "1", "order\x00": "2"})
+
+    assert error.value.reason is DiscardReason.CONFLICTING_ATTRIBUTES

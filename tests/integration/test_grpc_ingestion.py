@@ -137,3 +137,21 @@ async def test_an_unreadable_request_is_an_invalid_argument(ingestion: Ingestion
         await ingestion.call_raw(b"\xff\xff\xff not a protobuf message")
 
     assert error.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+
+
+async def test_a_batch_with_nul_characters_is_published_without_them(
+    ingestion: Ingestion,
+) -> None:
+    entry = make_entry(message="pay\x00ment late")
+    entry.attributes["order\x00Id"] = "12\x0034"
+    request = IngestLogsRequest(
+        application="bill\x00ing", environment="prod", version="1.4.0", host="node-1", logs=[entry]
+    )
+
+    response = await ingestion.call(request)
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+    (batch,) = ingestion.publisher.batches
+    assert batch.context.application == "billing"
+    assert batch.logs[0].message == "payment late"
+    assert batch.logs[0].attributes == {"orderId": "1234"}

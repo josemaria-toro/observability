@@ -10,6 +10,9 @@ from fakes import InMemoryDiscardedLogsService, InMemoryLogsPublisher
 from observability.adapters.inbound.grpc.log_ingestion_servicer import LogIngestionServicer
 from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
 from observability.application.commands.ingest_logs.ingest_logs_use_case import IngestLogsUseCase
+from observability.domain.value_objects.application_context_value_object import (
+    ApplicationContextValueObject,
+)
 from observability.ingestion.v1.log_ingestion_pb2 import IngestLogsRequest, LogEntry
 
 
@@ -71,6 +74,23 @@ async def test_a_batch_is_published_with_its_application_data_and_the_origin_ip(
     (batch,) = publisher.batches
     assert batch.context.application == "billing"
     assert batch.origin_ip == "198.51.100.20"
+
+
+async def test_the_nul_characters_do_not_reach_the_use_case() -> None:
+    publisher = InMemoryLogsPublisher()
+    request = IngestLogsRequest(
+        application="bill\x00ing",
+        environment="pr\x00od",
+        version="1.4\x00.0",
+        host="no\x00de-1",
+        logs=[make_entry(message="pay\x00ment")],
+    )
+
+    await call(make_servicer(publisher), request, FakeContext())
+
+    (batch,) = publisher.batches
+    assert batch.context == ApplicationContextValueObject("billing", "prod", "1.4.0", "node-1")
+    assert batch.logs[0].message == "payment"
 
 
 async def test_the_empty_trace_identifiers_of_a_log_mean_that_it_has_none() -> None:

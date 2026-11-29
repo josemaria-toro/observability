@@ -58,7 +58,7 @@ class ReceivedMessageReader:
             raise UnreadableMessageError("the message has no logs")
         return PersistLogsCommand(
             batch_id=batch_id,
-            context=ApplicationContextValueObject(
+            context=ApplicationContextValueObject.create(
                 application=message.application,
                 environment=message.environment,
                 version=message.version,
