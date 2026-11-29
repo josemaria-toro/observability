@@ -30,7 +30,12 @@ BILLING = ApplicationContextValueObject("billing", "prod", "1.4.0", "node-1")
 NO_CONTEXT = ApplicationContextValueObject("", "", "", "")
 
 
-def entry(level: str = "INFO", message: str = "ok", size_bytes: int = 100) -> IngestLogEntryCommand:
+def entry(
+    level: str = "INFO",
+    message: str = "ok",
+    size_bytes: int = 100,
+    attributes: dict[str, str] | None = None,
+) -> IngestLogEntryCommand:
     return IngestLogEntryCommand(
         timestamp=datetime(2026, 11, 28, 10, 0, tzinfo=UTC),
         level=level,
@@ -38,7 +43,7 @@ def entry(level: str = "INFO", message: str = "ok", size_bytes: int = 100) -> In
         trace_id=None,
         span_id=None,
         parent_span_id=None,
-        attributes={},
+        attributes=attributes or {},
         size_bytes=size_bytes,
     )
 
@@ -202,3 +207,34 @@ async def test_the_origin_ip_reaches_the_publisher() -> None:
     await make_use_case(publisher).handle(batch(entry()))
 
     assert publisher.batches[0].origin_ip == "198.51.100.20"
+
+
+async def test_a_log_that_is_cleaned_is_processed_like_any_other() -> None:
+    publisher = InMemoryLogsPublisher()
+
+    result = await make_use_case(publisher).handle(batch(entry(message="pay\x00ment late")))
+
+    assert (result.processed_count, result.failed_count) == (1, 0)
+    assert publisher.batches[0].logs[0].message == "payment late"
+
+
+async def test_a_log_that_is_over_the_maximum_only_because_of_its_nul_characters() -> None:
+    publisher = InMemoryLogsPublisher()
+    # The size is the one of the request as it was received, before the removal.
+    oversized = entry(message="ok\x00", size_bytes=20 * 1024)
+
+    result = await make_use_case(publisher, max_log_bytes=16 * 1024).handle(batch(oversized))
+
+    assert (result.processed_count, result.failed_count) == (0, 1)
+    assert publisher.batches == []
+
+
+async def test_registration_of_a_log_whose_attributes_join_once_cleaned() -> None:
+    discarded = InMemoryDiscardedLogsService()
+    conflicting = entry(attributes={"order": "1", "order\x00": "2"})
+
+    result = await make_use_case(InMemoryLogsPublisher(), discarded).handle(batch(conflicting))
+
+    assert result.failed_count == 1
+    assert discarded.records == [{DiscardReason.CONFLICTING_ATTRIBUTES: 1}]
+    assert DiscardReason.CONFLICTING_ATTRIBUTES.value == "conflicting_attributes"

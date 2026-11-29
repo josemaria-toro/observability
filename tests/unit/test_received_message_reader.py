@@ -37,6 +37,19 @@ def test_a_valid_message_becomes_a_command() -> None:
     assert log.attributes == {"orderId": "1234"}
 
 
+def test_the_nul_characters_of_a_message_do_not_reach_the_command() -> None:
+    content = json.loads(body())
+    content["application"] = "bill\x00ing"
+    content["logs"][0]["message"] = "pay\x00ment delayed"
+    content["logs"][0]["attributes"] = {"order\x00Id": "12\x0034"}
+
+    command = read(json.dumps(content).encode())
+
+    assert command.context.application == "billing"
+    assert command.logs[0].message == "payment delayed"
+    assert command.logs[0].attributes == {"orderId": "1234"}
+
+
 def test_a_message_without_origin_ip_is_readable() -> None:
     assert read(body(originIp=None)).origin_ip is None
 

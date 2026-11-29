@@ -60,7 +60,7 @@ class LogIngestionServicer:
             if isinstance(value, str)
         }
         command = IngestLogsCommand(
-            context=ApplicationContextValueObject(
+            context=ApplicationContextValueObject.create(
                 application=request.application,
                 environment=request.environment,
                 version=request.version,

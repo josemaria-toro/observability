@@ -14,7 +14,7 @@ The server listens at the address in `APP_INGESTION_LISTEN_ADDRESS` and has no T
 
 | Field | Meaning |
 |---|---|
-| `application`, `environment`, `version`, `host` | Data of the sender, shared by the whole batch. They are not validated and can be empty. |
+| `application`, `environment`, `version`, `host` | Data of the sender, shared by the whole batch. They are not validated and can be empty. Their NUL characters are removed. |
 | `logs` | The logs of the batch. At least one, and at most the configured maximum. |
 
 Each log has these fields:
@@ -23,13 +23,15 @@ Each log has these fields:
 |---|---|---|
 | `timestamp` | yes | A moment in UTC. A moment in the future is valid. |
 | `level` | yes | One of `DEBUG`, `INFO`, `WARN`, `ERROR` and `CRITICAL`. |
-| `message` | yes | Not empty. |
+| `message` | yes | Not empty once its NUL characters are removed. |
 | `trace_id` | no | 32 lowercase hexadecimal characters, not all zeros (W3C Trace Context). |
 | `span_id` | no | 16 lowercase hexadecimal characters, not all zeros. |
 | `parent_span_id` | no | Same format as `span_id`. It needs a `span_id`. |
-| `attributes` | no | Text keys with text values. They are published unchanged. |
+| `attributes` | no | Text keys with text values. They are published unchanged, except for the NUL characters. Two keys that are the same once those are removed make the log invalid. |
 
-A log that breaks a rule is ignored; it does not make the batch fail. The `trace_id`, `span_id` and `parent_span_id` of the logs of a trace allow building its tree of dependencies.
+A log that breaks a rule is ignored; it does not make the batch fail.
+
+The character NUL (`\u0000`) is removed from the `message`, from the keys and values of the `attributes` and from the data of the sender, because the database cannot store it. A log that is cleaned this way counts as processed, and nothing in the response says that it was changed. The size limit of a log is checked on the log as it was received, before the removal. The `trace_id`, `span_id` and `parent_span_id` of the logs of a trace allow building its tree of dependencies.
 
 ## Limits
 

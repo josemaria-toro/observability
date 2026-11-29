@@ -14,3 +14,4 @@ class DiscardReason(StrEnum):
     INVALID_PARENT_SPAN_ID = "invalid_parent_span_id"
     PARENT_SPAN_WITHOUT_SPAN = "parent_span_without_span"
     OVERSIZED_LOG = "oversized_log"
+    CONFLICTING_ATTRIBUTES = "conflicting_attributes"

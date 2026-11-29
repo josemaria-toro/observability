@@ -25,7 +25,9 @@ from observability.application.commands.persist_logs.persist_logs_use_case impor
     PersistLogsUseCase,
 )
 from observability.application.errors.storage_rejected_error import StorageRejectedError
+from observability.domain.enums.log_level import LogLevel
 from observability.domain.value_objects.log_entry_value_object import LogEntryValueObject
+from observability.domain.value_objects.trace_context_value_object import TraceContextValueObject
 
 pytestmark = pytest.mark.integration
 
@@ -203,14 +205,13 @@ async def test_a_message_is_delivered_twice(migrator: AsyncEngine, worker: Async
 
 
 async def test_a_log_cannot_be_stored(migrator: AsyncEngine, worker: AsyncEngine) -> None:
-    # PostgreSQL does not accept the character NUL in a text, which the domain does not check.
-    rejected = LogEntryValueObject.create(
+    # PostgreSQL does not accept the character NUL in a text. `create` removes it, so the log is
+    # built with the constructor, which is how data that the domain did not check would arrive.
+    rejected = LogEntryValueObject(
         timestamp=datetime(2026, 11, 28, 10, 0, tzinfo=UTC),
-        level="INFO",
+        level=LogLevel.INFO,
         message="has a \x00 inside",
-        trace_id=None,
-        span_id=None,
-        parent_span_id=None,
+        trace_context=TraceContextValueObject.create(None, None, None),
         attributes={},
     )
 

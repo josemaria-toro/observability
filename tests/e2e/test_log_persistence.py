@@ -12,7 +12,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from support import make_entry, make_request
 
-from observability.adapters.common.messaging.rabbit_mq_topology import QUEUE_NAME
+from observability.adapters.common.messaging.rabbit_mq_topology import (
+    DEAD_LETTER_QUEUE_NAME,
+    QUEUE_NAME,
+)
 from observability.adapters.inbound.grpc.log_ingestion_server import SERVICE_NAME
 from observability.adapters.outbound.persistence.database_engine import create_database_engine
 from observability.ingestion.v1.log_ingestion_pb2 import (
@@ -75,6 +78,36 @@ async def test_store_the_logs_of_a_message(
     assert batch == 2
     assert (row["application"], row["environment"], row["level"]) == ("billing", "prod", "INFO")
     assert str(row["origin_ip"]) == "127.0.0.1"
+
+
+async def test_a_batch_with_nul_characters_is_stored_without_them(
+    migrator: AsyncEngine,
+    platform: str,
+    worker: asyncio.subprocess.Process,
+    channel: AbstractChannel,
+) -> None:
+    # The broker is shared by the tests of the session: earlier ones may have left messages here.
+    dead_letters = await channel.declare_queue(DEAD_LETTER_QUEUE_NAME, passive=True)
+    await dead_letters.purge()
+    entry = make_entry(message="pay\x00ment late")
+    entry.attributes["order\x00Id"] = "12\x0034"
+    request = IngestLogsRequest(
+        application="bill\x00ing", environment="prod", version="1.4.0", host="node-1", logs=[entry]
+    )
+
+    response = await send(platform, request)
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+
+    async def stored() -> bool:
+        return await scalar(migrator, "SELECT count(*) FROM logs") == 1
+
+    await until(stored)
+    async with migrator.connect() as connection:
+        row = (await connection.execute(text("SELECT * FROM logs"))).mappings().one()
+    assert (row["application"], row["message"]) == ("billing", "payment late")
+    assert row["attributes"] == {"orderId": "1234"}
+    assert (await dead_letters.declare()).message_count == 0
 
 
 async def test_termination_signal_while_processing(
