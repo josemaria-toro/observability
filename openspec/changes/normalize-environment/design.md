@@ -22,9 +22,9 @@ The data of the sender is built in two places, the gRPC servicer when a batch ar
 `Environment` is a `StrEnum` in `observability/domain/enums/` with the members `DEV`, `INT`, `UAT` and `PRO`, whose values are `dev`, `int`, `uat` and `pro`, like `LogLevel` is for the levels. It has a method `from_text(text)` that returns the member of a text, or `PRO` when the text is none of them.
 
 ```python
-Environment.from_text(" Dev ")     # Environment.DEV
-Environment.from_text("staging")   # Environment.PRO
-Environment.from_text("")          # Environment.PRO
+Environment.from_text(" Dev ")  # Environment.DEV
+Environment.from_text("staging")  # Environment.PRO
+Environment.from_text("")  # Environment.PRO
 ```
 
 The method strips the spaces and compares in lower case. It does not remove the NUL characters: `ApplicationContextValueObject.create` does it before, for the four texts, so the order of the specification is kept: NUL, spaces and case, the set, and then the default.
