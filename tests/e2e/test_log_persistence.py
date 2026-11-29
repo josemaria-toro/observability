@@ -76,7 +76,7 @@ async def test_store_the_logs_of_a_message(
         batch = (await connection.execute(text("SELECT total_logs FROM log_batches"))).scalar_one()
         row = (await connection.execute(text("SELECT * FROM logs LIMIT 1"))).mappings().one()
     assert batch == 2
-    assert (row["application"], row["environment"], row["level"]) == ("billing", "prod", "INFO")
+    assert (row["application"], row["environment"], row["level"]) == ("billing", "pro", "INFO")
     assert str(row["origin_ip"]) == "127.0.0.1"
 
 
@@ -92,7 +92,7 @@ async def test_a_batch_with_nul_characters_is_stored_without_them(
     entry = make_entry(message="pay\x00ment late")
     entry.attributes["order\x00Id"] = "12\x0034"
     request = IngestLogsRequest(
-        application="bill\x00ing", environment="prod", version="1.4.0", host="node-1", logs=[entry]
+        application="bill\x00ing", environment="pro", version="1.4.0", host="node-1", logs=[entry]
     )
 
     response = await send(platform, request)
@@ -107,6 +107,37 @@ async def test_a_batch_with_nul_characters_is_stored_without_them(
         row = (await connection.execute(text("SELECT * FROM logs"))).mappings().one()
     assert (row["application"], row["message"]) == ("billing", "payment late")
     assert row["attributes"] == {"orderId": "1234"}
+    assert (await dead_letters.declare()).message_count == 0
+
+
+async def test_an_environment_that_is_not_one_of_the_four_is_stored_as_pro(
+    migrator: AsyncEngine,
+    platform: str,
+    worker: asyncio.subprocess.Process,
+    channel: AbstractChannel,
+) -> None:
+    # The broker is shared by the tests of the session: earlier ones may have left messages here.
+    dead_letters = await channel.declare_queue(DEAD_LETTER_QUEUE_NAME, passive=True)
+    await dead_letters.purge()
+    request = IngestLogsRequest(
+        application="billing",
+        environment=" Staging ",
+        version="1.4.0",
+        host="node-1",
+        logs=[make_entry()],
+    )
+
+    response = await send(platform, request)
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+
+    async def stored() -> bool:
+        return await scalar(migrator, "SELECT count(*) FROM logs") == 1
+
+    await until(stored)
+    async with migrator.connect() as connection:
+        environment = (await connection.execute(text("SELECT environment FROM logs"))).scalar_one()
+    assert environment == "pro"
     assert (await dead_letters.declare()).message_count == 0
 
 

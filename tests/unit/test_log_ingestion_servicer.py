@@ -53,7 +53,7 @@ def make_servicer(
 
 def make_request(*entries: LogEntry) -> IngestLogsRequest:
     return IngestLogsRequest(
-        application="billing", environment="prod", version="1.4.0", host="node-1", logs=entries
+        application="billing", environment="pro", version="1.4.0", host="node-1", logs=entries
     )
 
 
@@ -80,7 +80,7 @@ async def test_the_nul_characters_do_not_reach_the_use_case() -> None:
     publisher = InMemoryLogsPublisher()
     request = IngestLogsRequest(
         application="bill\x00ing",
-        environment="pr\x00od",
+        environment="pr\x00o",
         version="1.4\x00.0",
         host="no\x00de-1",
         logs=[make_entry(message="pay\x00ment")],
@@ -89,8 +89,25 @@ async def test_the_nul_characters_do_not_reach_the_use_case() -> None:
     await call(make_servicer(publisher), request, FakeContext())
 
     (batch,) = publisher.batches
-    assert batch.context == ApplicationContextValueObject("billing", "prod", "1.4.0", "node-1")
+    assert batch.context == ApplicationContextValueObject("billing", "pro", "1.4.0", "node-1")
     assert batch.logs[0].message == "payment"
+
+
+@pytest.mark.parametrize(
+    ("sent", "expected"), [(" Dev ", "dev"), ("uat", "uat"), ("staging", "pro"), ("", "pro")]
+)
+async def test_the_environment_that_reaches_the_use_case_is_normalized(
+    sent: str, expected: str
+) -> None:
+    publisher = InMemoryLogsPublisher()
+    request = IngestLogsRequest(
+        application="billing", environment=sent, version="1.4.0", host="node-1", logs=[make_entry()]
+    )
+
+    response = await call(make_servicer(publisher), request, FakeContext())
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+    assert publisher.batches[0].context.environment == expected
 
 
 async def test_the_empty_trace_identifiers_of_a_log_mean_that_it_has_none() -> None:

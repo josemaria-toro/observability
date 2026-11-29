@@ -222,6 +222,13 @@ classDiagram
         span_id
         parent_span_id
     }
+    class Environment {
+        <<enumeration>>
+        DEV
+        INT
+        UAT
+        PRO
+    }
     class ApplicationContextValueObject {
         application
         environment
@@ -244,11 +251,12 @@ classDiagram
     }
 
     LogEntryValueObject --> LogLevel
+    ApplicationContextValueObject --> Environment
     LogEntryValueObject --> TraceContextValueObject
     InvalidLogError --> DiscardReason
 ```
 
-A log is valid only if `LogEntryValueObject.create` accepts it. Otherwise it raises `InvalidLogError` with the `DiscardReason` that says why, and the use case counts that reason. `ApplicationContextValueObject` travels with the batch and is not validated. Both are built with their `create` method, which removes the NUL character from every text, because PostgreSQL cannot store it. The gRPC servicer and the reader of the worker use `create`, so the rule is written once.
+A log is valid only if `LogEntryValueObject.create` accepts it. Otherwise it raises `InvalidLogError` with the `DiscardReason` that says why, and the use case counts that reason. `ApplicationContextValueObject` travels with the batch and only its environment is checked: `Environment.from_text` turns it into one of `dev`, `int`, `uat` and `pro`, and into `pro` when it is empty or is none of them. Both are built with their `create` method, which removes the NUL character from every text, because PostgreSQL cannot store it. The gRPC servicer and the reader of the worker use `create`, so the rule is written once.
 
 ## Ingesting a batch
 
