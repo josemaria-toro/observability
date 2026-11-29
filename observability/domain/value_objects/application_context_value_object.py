@@ -2,12 +2,16 @@
 
 from dataclasses import dataclass
 
+from observability.domain.enums.environment import Environment
 from observability.domain.nul_characters import remove_nul_characters
 
 
 @dataclass(frozen=True, slots=True)
 class ApplicationContextValueObject:
-    """Data of the sender that is shared by every log of a batch. It is not validated."""
+    """Data of the sender that is shared by every log of a batch.
+
+    Only the environment is checked: it is one of `dev`, `int`, `uat` and `pro`.
+    """
 
     application: str
     environment: str
@@ -20,11 +24,12 @@ class ApplicationContextValueObject:
     ) -> ApplicationContextValueObject:
         """Create the data of the sender without the NUL characters of its texts.
 
-        It never fails: the data of the sender is still not validated.
+        The environment is normalized: it becomes one of `dev`, `int`, `uat` and `pro`, and `pro`
+        when it is empty or is none of them. It never fails.
 
         Args:
             application: Name of the application.
-            environment: Environment where it runs.
+            environment: Environment where it runs, as the sender wrote it.
             version: Version of the application.
             host: Host where it runs.
 
@@ -33,7 +38,7 @@ class ApplicationContextValueObject:
         """
         return cls(
             application=remove_nul_characters(application),
-            environment=remove_nul_characters(environment),
+            environment=Environment.from_text(remove_nul_characters(environment)).value,
             version=remove_nul_characters(version),
             host=remove_nul_characters(host),
         )

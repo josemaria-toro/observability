@@ -107,7 +107,7 @@ async def test_log_stored_with_its_context(migrator: AsyncEngine, worker: AsyncE
         row = (await connection.execute(text("SELECT * FROM logs"))).mappings().one()
     assert (row["application"], row["environment"], row["version"], row["host"]) == (
         "billing",
-        "prod",
+        "pro",
         "1.4.0",
         "node-1",
     )

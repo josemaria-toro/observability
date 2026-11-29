@@ -13,7 +13,7 @@ def test_valid_log_published_with_its_context() -> None:
     body = json.loads(message.model_dump_json(by_alias=True))
 
     assert body["application"] == "billing"
-    assert body["environment"] == "prod"
+    assert body["environment"] == "pro"
     assert body["version"] == "1.4.0"
     assert body["host"] == "node-1"
     assert body["originIp"] == "198.51.100.20"

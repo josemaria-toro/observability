@@ -26,7 +26,7 @@ from observability.domain.value_objects.application_context_value_object import 
     ApplicationContextValueObject,
 )
 
-BILLING = ApplicationContextValueObject("billing", "prod", "1.4.0", "node-1")
+BILLING = ApplicationContextValueObject("billing", "pro", "1.4.0", "node-1")
 NO_CONTEXT = ApplicationContextValueObject("", "", "", "")
 
 

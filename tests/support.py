@@ -16,7 +16,7 @@ from observability.domain.value_objects.application_context_value_object import 
 from observability.domain.value_objects.log_entry_value_object import LogEntryValueObject
 from observability.ingestion.v1.log_ingestion_pb2 import IngestLogsRequest, LogEntry
 
-BILLING = ApplicationContextValueObject("billing", "prod", "1.4.0", "node-1")
+BILLING = ApplicationContextValueObject("billing", "pro", "1.4.0", "node-1")
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 SPAN_ID = "00f067aa0ba902b7"
 
@@ -44,7 +44,7 @@ def make_entry(level: str = "INFO", message: str = "payment accepted") -> LogEnt
 def make_request(*entries: LogEntry) -> IngestLogsRequest:
     """Build a batch of the gRPC contract for the application `billing`."""
     return IngestLogsRequest(
-        application="billing", environment="prod", version="1.4.0", host="node-1", logs=entries
+        application="billing", environment="pro", version="1.4.0", host="node-1", logs=entries
     )
 
 
@@ -86,7 +86,7 @@ async def seed(
                 text(
                     "INSERT INTO logs (id, created_at, updated_at, batch_id, application, "
                     "environment, version, host, origin_ip, timestamp, level, message, attributes) "
-                    "VALUES (:id, :stored, :stored, :batch, 'billing', 'prod', '1.0', 'node-1', "
+                    "VALUES (:id, :stored, :stored, :batch, 'billing', 'pro', '1.0', 'node-1', "
                     ":ip, :moment, 'INFO', 'a message', '{}')"
                 ),
                 {

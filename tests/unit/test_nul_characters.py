@@ -18,13 +18,13 @@ def test_a_text_without_nul_characters_is_returned_unchanged() -> None:
 
 def test_application_data_with_a_nul_character() -> None:
     context = ApplicationContextValueObject.create(
-        "bill\x00ing", "pr\x00od", "1.4\x00.0", "no\x00de"
+        "bill\x00ing", "pr\x00o", "1.4\x00.0", "no\x00de"
     )
 
-    assert context == ApplicationContextValueObject("billing", "prod", "1.4.0", "node")
+    assert context == ApplicationContextValueObject("billing", "pro", "1.4.0", "node")
 
 
 def test_application_data_without_nul_characters_is_the_same() -> None:
-    context = ApplicationContextValueObject.create("billing", "", "1.4.0", "node-1")
+    context = ApplicationContextValueObject.create("billing", "uat", "1.4.0", "node-1")
 
-    assert context == ApplicationContextValueObject("billing", "", "1.4.0", "node-1")
+    assert context == ApplicationContextValueObject("billing", "uat", "1.4.0", "node-1")

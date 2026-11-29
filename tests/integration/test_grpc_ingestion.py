@@ -145,7 +145,7 @@ async def test_a_batch_with_nul_characters_is_published_without_them(
     entry = make_entry(message="pay\x00ment late")
     entry.attributes["order\x00Id"] = "12\x0034"
     request = IngestLogsRequest(
-        application="bill\x00ing", environment="prod", version="1.4.0", host="node-1", logs=[entry]
+        application="bill\x00ing", environment="pro", version="1.4.0", host="node-1", logs=[entry]
     )
 
     response = await ingestion.call(request)
@@ -155,3 +155,17 @@ async def test_a_batch_with_nul_characters_is_published_without_them(
     assert batch.context.application == "billing"
     assert batch.logs[0].message == "payment late"
     assert batch.logs[0].attributes == {"orderId": "1234"}
+
+
+@pytest.mark.parametrize(("sent", "expected"), [(" Dev ", "dev"), ("staging", "pro"), ("", "pro")])
+async def test_the_environment_is_published_normalized(
+    ingestion: Ingestion, sent: str, expected: str
+) -> None:
+    request = IngestLogsRequest(
+        application="billing", environment=sent, version="1.4.0", host="node-1", logs=[make_entry()]
+    )
+
+    response = await ingestion.call(request)
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+    assert ingestion.publisher.batches[0].context.environment == expected

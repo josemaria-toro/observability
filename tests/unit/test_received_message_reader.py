@@ -50,6 +50,15 @@ def test_the_nul_characters_of_a_message_do_not_reach_the_command() -> None:
     assert command.logs[0].attributes == {"orderId": "1234"}
 
 
+@pytest.mark.parametrize(
+    ("sent", "expected"), [(" UAT", "uat"), ("Staging", "pro"), ("", "pro"), ("prod", "pro")]
+)
+def test_the_environment_of_a_message_is_normalized(sent: str, expected: str) -> None:
+    command = read(body(environment=sent))
+
+    assert command.context.environment == expected
+
+
 def test_a_message_without_origin_ip_is_readable() -> None:
     assert read(body(originIp=None)).origin_ip is None
 

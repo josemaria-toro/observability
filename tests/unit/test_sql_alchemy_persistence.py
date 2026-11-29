@@ -122,7 +122,7 @@ async def test_the_rows_of_the_logs() -> None:
     assert all(row["created_at"].tzinfo is UTC for row in rows)
     assert all(row["batch_id"] == BATCH_ID for row in rows)
     assert rows[0]["origin_ip"] == ipaddress.ip_address("198.51.100.20")
-    assert (rows[0]["application"], rows[0]["environment"]) == ("billing", "prod")
+    assert (rows[0]["application"], rows[0]["environment"]) == ("billing", "pro")
     assert rows[0]["attributes"] == {"orderId": "1234"}
 
 
