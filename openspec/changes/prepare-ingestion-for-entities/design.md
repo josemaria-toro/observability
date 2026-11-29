@@ -4,7 +4,7 @@
 
 The ingestion of logs is the only one that exists, and it was written for logs alone. The data of the sender is the first four fields of `IngestLogsRequest`. The names of the queue, of the routing keys, of the dead-letter queue and of the retry queues are constants in `rabbit_mq_topology.py` and `retry_queues.py`. `FailedMessageHandler` and the publisher read those constants, `create_server` registers one service, and `worker_bootstrap` builds one consumer for one queue.
 
-The decisions that this change follows were taken in the exploration: one gRPC server and one worker process for every entity, one exchange `ingestion`, and for each entity its own message, queues, dead-letter queue and tables. See proposal.md for the motivation. gRPC for every entity is the decision of an ADR that supersedes ADR-0001, which is written and accepted before this change is applied.
+The decisions that this change follows were taken in the exploration: one gRPC server and one worker process for every entity, one exchange `ingestion`, and for each entity its own message, queues, dead-letter queue and tables. See proposal.md for the motivation. gRPC for every entity is the decision of `docs/adr/0002-use-grpc-for-the-ingestion-of-every-entity.md` (ADR-0002), which supersedes ADR-0001 and is accepted.
 
 ## Goals / Non-Goals
 
@@ -48,7 +48,7 @@ Alternatives considered:
 
 The values for logs are the ones of today, so the operator sees no change and `deploy/rabbitmq/definitions.json` stays as it is. `LOGS = EntityTopology("logs")` and the tuple `ENTITIES = (LOGS,)` live in one module, which both the ingestion API and the worker read. Adding an entity is adding its value to that tuple.
 
-`declare_topology` takes the channel and the topologies, declares the exchange once, and declares for each entity the main queue and the dead-letter queue with their bindings. `declare_retry_queues` takes the topology and the delays. The retry queues are still created by the worker with the provisioning account, because they depend on the configuration, and the delays are the same for every entity.
+`declare_topology` takes the channel and the topologies, declares the exchange once, and declares for each entity the main queue and the dead-letter queue with their bindings. `declare_retry_queues` takes the delays and the topologies. The retry queues are still created by the worker with the provisioning account, because they depend on the configuration, and the delays are the same for every entity.
 
 Alternatives considered:
 

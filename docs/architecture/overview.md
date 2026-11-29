@@ -77,6 +77,8 @@ The retention is a third process. It needs the database and no broker, it runs w
 
 The topology has two origins. `deploy/rabbitmq/definitions.json` creates the virtual host, the exchange, `persist-logs` and the dead-letter queue, and the processes declare the same objects again. The retry queues depend on the configuration, so only the worker creates them. Both processes declare at startup with a provisioning account and then run with an execution account that cannot create anything.
 
+The exchange `ingestion` is one for the whole platform, and each entity has its own queues in it. An `EntityTopology` derives them from the name of the entity, so the logs have `persist-logs`, `persist-logs-dlq` and `persist-logs-retry-<seconds>s` with the keys `logs.received`, `logs.dead` and `logs.retry.<seconds>s`, and an entity called `http-requests` would have `persist-http-requests` and the same family of names. A retry queue returns the message to one queue only, so every entity has its own retry queues, with the same delays. A message that cannot be stored in one entity waits in its own dead-letter queue, and does not hold the others.
+
 ## Components of the ingestion API
 
 The diagram shows the parts of the ingestion API and the direction of their dependencies. The arrows go from the outer layers to the inner ones.
@@ -115,6 +117,8 @@ flowchart TB
 ```
 
 The rules of a valid log live in the domain, so they are tested without a network and any other entry point reuses them. The `bootstrap.py` module is the only place that creates the adapters and connects them to the use case.
+
+The gRPC server is not tied to logs. It receives a list of `IngestionServiceBinding`, each with the service, the name of the call, its handler and its two messages, and serves all of them. `bootstrap.py` builds that list, one entry for each entity.
 
 ## Components of the worker
 
@@ -334,3 +338,16 @@ sequenceDiagram
 ```
 
 The cutoff is taken once, so a long run does not move it. Each batch is a transaction of its own: if the database fails in the middle, what was deleted stays deleted, the command ends with the exit code 1, and the next run continues. The logs go first because they refer to their batch. How to schedule it and what it needs is in [the use case that deletes the expired data](../use-cases/delete-expired-data.md).
+
+## Adding an entity
+
+The platform ingests logs and will ingest errors, metrics, HTTP requests, dependencies, page views and events. Each entity is independent in the flow of its data, and they share one gRPC server and one worker process. [ADR-0002](../adr/0002-use-grpc-for-the-ingestion-of-every-entity.md) records why gRPC is used for all of them. A new entity needs:
+
+1. A `.proto` file in `proto/observability/ingestion/v1/`, with its service, its request, which carries a `Sender`, and its response. Its call is added to the list of `build_bindings` in `bootstrap.py`.
+2. Its `EntityTopology` in `ENTITIES`, which the API and the worker read to declare its queues.
+3. Its value object in the domain, with its rules, and its use cases to ingest it and to persist it.
+4. Its message, its publisher, its reader and its consumer, which `build_consumers` in `worker_bootstrap.py` starts.
+5. Its tables, its migration, its grants and its deletion of the expired data.
+6. Its capabilities in the specifications and its documentation.
+
+The common part, that every entity reuses, is the `Sender`, the cleaning of the NUL character, the environment, the trace context, the origin IP, the retry and dead-letter handling and the connection to the database.

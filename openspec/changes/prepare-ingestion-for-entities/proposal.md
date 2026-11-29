@@ -35,5 +35,5 @@ None.
 - **Contract:** a new `common.proto`, and `log_ingestion.proto` changed. The generated classes and the copies under `docs/api` are regenerated.
 - **Code:** the gRPC servicer reads the `sender`; the server and the worker take a list of entities; the topology, the publisher and the handler of failed messages take the topology of an entity.
 - **Broker:** no change for the operator. The names of the queues, of the keys and of the dead-letter queue are the same, and `deploy/rabbitmq/definitions.json` does not change.
-- **Architecture decision:** gRPC is used for the ingestion of every entity, not only for logs. It needs an ADR that supersedes ADR-0001, which is written in its own pull request and must be accepted before this change is applied.
+- **Architecture decision:** gRPC is used for the ingestion of every entity, not only for logs. It is the decision of ADR-0002, which supersedes ADR-0001 and is accepted.
 - **Documentation and tests:** the API document, the architecture overview, and the tests of the contract, of the topology and of the worker.
