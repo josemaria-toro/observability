@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Superseded |
 | **Type** | exception |
 | **Date** | 2026-11-28 |
 | **Deciders** | Platform architect |
 | **Supersedes** | — |
-| **Superseded by** | — |
+| **Superseded by** | [ADR-0002](0002-use-grpc-for-the-ingestion-of-every-entity.md) |
 | **Related** | [Debt: authentication of log ingestion](../debt/authentication-of-log-ingestion.md) |
 
 ## Context
