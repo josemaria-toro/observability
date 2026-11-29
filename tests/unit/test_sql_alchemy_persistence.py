@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import DataError, IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, InterfaceError, OperationalError
 from support import BILLING, make_log
 
 from observability.adapters.outbound.persistence.database_error_translation import (
@@ -72,6 +72,14 @@ def test_the_database_errors_are_classified(error: BaseException, expected: type
     assert isinstance(translate_database_error(error), expected)
 
 
+def test_a_data_error_that_only_the_sqlstate_identifies_is_rejected() -> None:
+    driver_error = Exception("invalid byte sequence")
+    driver_error.sqlstate = "22021"  # type: ignore[attr-defined]
+    error = DBAPIError("insert", {}, driver_error)
+
+    assert isinstance(translate_database_error(error), StorageRejectedError)
+
+
 def test_the_message_of_the_database_is_not_kept() -> None:
     error = DataError("insert", {}, Exception("value too long: card number 4111"))
 
@@ -88,7 +96,7 @@ async def test_a_new_batch_is_stored_with_its_logs() -> None:
     assert stored is True
     batch_statement, logs_statement = session.calls
     sql = str(batch_statement[0].compile(dialect=postgresql.dialect()))
-    assert "ON CONFLICT (id) DO NOTHING" in sql
+    assert "ON CONFLICT DO NOTHING" in sql
     assert "RETURNING" not in sql
     assert len(logs_statement[1]) == 3
 

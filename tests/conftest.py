@@ -6,6 +6,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -156,6 +157,18 @@ def _psql(container: DockerContainer, user: str, *arguments: str) -> None:
     _run(container, ["psql", "-U", user, "-v", "ON_ERROR_STOP=1", *arguments])
 
 
+def _wait_for_the_server(container: DockerContainer, seconds: float = 60) -> None:
+    """Wait until PostgreSQL accepts TCP connections.
+
+    The image starts a temporary server to initialize the database, and it only listens on a
+    local socket. Only the final server listens on TCP, so that is the one this waits for.
+    """
+    deadline = time.monotonic() + seconds
+    while container.exec(["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]).exit_code != 0:
+        assert time.monotonic() < deadline, "PostgreSQL did not accept connections in time"
+        time.sleep(0.5)
+
+
 @pytest.fixture(scope="session")
 def database() -> Iterator[Database]:
     """Start PostgreSQL, apply the migrations as the migration account, and then the grants.
@@ -168,12 +181,9 @@ def database() -> Iterator[Database]:
         .with_exposed_ports(5432)
         .with_env("POSTGRES_PASSWORD", ADMINISTRATOR_PASSWORD)
         .with_volume_mapping(GRANTS, GRANTS_IN_CONTAINER, "ro")
-        # The message is written twice: once by the temporary server of the initialization.
-        .waiting_for(
-            LogMessageWaitStrategy("database system is ready to accept connections", times=2)
-        )
     )
     with container:
+        _wait_for_the_server(container)
         for account in (MIGRATOR, WORKER, UNGRANTED):
             _psql(
                 container,
@@ -264,7 +274,8 @@ async def worker(
         async with asyncio.timeout(60):
             while True:
                 queue = await channel.declare_queue(QUEUE_NAME, passive=True)
-                if queue.declaration_result.consumer_count >= 1:
+                # A known queue comes with the count of its first declaration: ask again.
+                if (await queue.declare()).consumer_count >= 1:
                     break
                 await asyncio.sleep(0.2)
         yield process

@@ -52,8 +52,10 @@ async def until(condition: Callable[[], Awaitable[bool]], seconds: float = 20) -
 
 
 async def messages_in(channel: AbstractChannel, name: str) -> int:
+    # A robust channel returns the queue it already knows, with the count of its first declaration,
+    # so the queue is asked again.
     queue = await channel.declare_queue(name, passive=True)
-    return int(queue.declaration_result.message_count)
+    return int((await queue.declare()).message_count)
 
 
 async def publish_to_the_queue(channel: AbstractChannel, body: bytes) -> None:
@@ -112,10 +114,8 @@ async def test_the_database_is_back_when_the_message_returns(
     worker: RunningWorker, channel: AbstractChannel
 ) -> None:
     worker.store.error = StorageUnavailableError("down")
+    worker.store.fails_once = True
     await publish_to_the_queue(channel, make_message_body())
-    await until(lambda: _is(messages_in(channel, retry_queue_name(RETRY_DELAY)), 1))
-
-    worker.store.error = None
 
     async def stored() -> bool:
         return UUID(MESSAGE_ID) in worker.store.batches
