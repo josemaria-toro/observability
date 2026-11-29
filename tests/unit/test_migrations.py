@@ -15,6 +15,7 @@ from observability.adapters.outbound.persistence.models.log_model import LogMode
 
 ROOT = Path(__file__).parents[2]
 GRANTS = ROOT / "deploy" / "postgres" / "grants.sql"
+RETENTION_GRANTS = ROOT / "deploy" / "postgres" / "retention_grants.sql"
 
 
 def make_config(output: io.StringIO) -> Config:
@@ -52,6 +53,7 @@ def test_the_downgrade_removes_the_tables() -> None:
 
     command.downgrade(make_config(output), "head:base", sql=True)
 
+    assert "DROPINDEXix_logs_created_at;" in without_spaces(output.getvalue())
     assert "DROPTABLElogs;" in without_spaces(output.getvalue())
     assert "DROPTABLElog_batches;" in without_spaces(output.getvalue())
 
@@ -71,3 +73,21 @@ def test_the_grants_file_only_gives_the_privilege_to_insert() -> None:
 
 def test_the_grants_file_takes_the_role_as_a_variable() -> None:
     assert ':"execution_role"' in GRANTS.read_text(encoding="utf-8")
+
+
+def test_the_retention_grants_only_give_the_privileges_to_delete_and_to_read_the_filters() -> None:
+    statements = [
+        line
+        for line in RETENTION_GRANTS.read_text(encoding="utf-8").splitlines()
+        if not line.startswith("--")
+    ]
+    grants = " ".join(statements)
+
+    assert re.findall(r"GRANT\s+(\w+)", grants) == ["USAGE", "SELECT", "SELECT"]
+    assert grants.count("SELECT (id, created_at), DELETE") == 2
+    for forbidden in ("INSERT", "UPDATE", "ALL", "TRUNCATE", "REFERENCES"):
+        assert forbidden not in grants.upper()
+
+
+def test_the_retention_grants_take_the_role_as_a_variable() -> None:
+    assert ':"retention_role"' in RETENTION_GRANTS.read_text(encoding="utf-8")
