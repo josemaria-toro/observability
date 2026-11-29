@@ -201,7 +201,7 @@ A batch is the record of a message, and its `id` is the `messageId`, so insertin
 | `(trace_id, timestamp)`, only for logs with a trace | `logs` | Rebuilding a trace |
 | `(created_at)` | `logs` and `log_batches` | The deletion of the data that exceeded the retention, which goes from the oldest row |
 
-Nothing else is indexed because there is no query yet: the next indexes will come with the queries that need them. The `created_at` index is a B-tree and not a BRIN one, because the rows that the deletion frees are reused by new rows, and the physical order would stop following the date. There are three accounts: the worker has permission only to insert into the two tables, the retention can only delete and read the columns that it filters by, and the migrations run with another account that owns the tables.
+Nothing else is indexed because there is no query yet: the next indexes will come with the queries that need them. The `created_at` index is a B-tree and not a block range index, because the rows that the deletion frees are reused by new rows, and the physical order would stop following the date. There are three accounts: the worker has permission only to insert into the two tables, the retention can only delete and read the columns that it filters by, and the migrations run with another account that owns the tables.
 
 ## Domain core
 
