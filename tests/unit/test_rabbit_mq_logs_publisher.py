@@ -10,6 +10,7 @@ from aio_pika.exceptions import AMQPError, ChannelInvalidStateError
 from support import BILLING, make_log
 
 from observability.adapters.common.messaging import rabbit_mq_topology
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.outbound.messaging.rabbit_mq_logs_publisher import (
     RabbitMqLogsPublisher,
 )
@@ -33,7 +34,7 @@ class FakeExchange:
 
 
 def make_publisher(exchange: FakeExchange) -> RabbitMqLogsPublisher:
-    return RabbitMqLogsPublisher(exchange=exchange, timeout_seconds=5)  # type: ignore[arg-type]
+    return RabbitMqLogsPublisher(exchange=exchange, topology=LOGS, timeout_seconds=5)  # type: ignore[arg-type]
 
 
 async def publish(exchange: FakeExchange, context: ApplicationContextValueObject = BILLING) -> None:
@@ -91,8 +92,8 @@ def test_the_topology_of_the_adapter_matches_the_definitions_file() -> None:
     )
     queues = {(item["name"], item["vhost"], item["durable"]) for item in definitions["queues"]}
     assert queues == {
-        (rabbit_mq_topology.QUEUE_NAME, vhost, True),
-        (rabbit_mq_topology.DEAD_LETTER_QUEUE_NAME, vhost, True),
+        (LOGS.queue_name, vhost, True),
+        (LOGS.dead_letter_queue_name, vhost, True),
     }
     bindings = {
         (item["source"], item["destination"], item["routing_key"])
@@ -101,13 +102,13 @@ def test_the_topology_of_the_adapter_matches_the_definitions_file() -> None:
     assert bindings == {
         (
             rabbit_mq_topology.EXCHANGE_NAME,
-            rabbit_mq_topology.QUEUE_NAME,
-            rabbit_mq_topology.ROUTING_KEY,
+            LOGS.queue_name,
+            LOGS.routing_key,
         ),
         (
             rabbit_mq_topology.EXCHANGE_NAME,
-            rabbit_mq_topology.DEAD_LETTER_QUEUE_NAME,
-            rabbit_mq_topology.DEAD_LETTER_ROUTING_KEY,
+            LOGS.dead_letter_queue_name,
+            LOGS.dead_letter_routing_key,
         ),
     }
 

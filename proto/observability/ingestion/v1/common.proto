@@ -1,0 +1,26 @@
+// Messages that every entity of the ingestion API shares.
+//
+// Version 1, like the rest of the package observability.ingestion.v1. An incompatible change of a message
+// of this file is a new package for every entity, so it is made with care.
+syntax = "proto3";
+
+package observability.ingestion.v1;
+
+// The application that sends a batch. Every request of every entity carries one.
+//
+// None of the fields is required or validated, except for the environment, which the platform reads as
+// one of dev, int, uat and pro, and replaces by pro when it is empty or is none of them. A request that
+// has no Sender is read as one with every field empty.
+message Sender {
+  // Name of the application.
+  string application = 1;
+
+  // Where the application runs.
+  string environment = 2;
+
+  // Version of the application.
+  string version = 3;
+
+  // Host where the application runs.
+  string host = 4;
+}

@@ -7,8 +7,8 @@ import pytest
 from aio_pika.abc import AbstractChannel
 from support import make_entry, make_request
 
-from observability.adapters.common.messaging.rabbit_mq_topology import QUEUE_NAME
-from observability.adapters.inbound.grpc.log_ingestion_server import SERVICE_NAME
+from observability.adapters.common.messaging.entities import LOGS
+from observability.adapters.inbound.grpc.log_ingestion_servicer import SERVICE_NAME
 from observability.ingestion.v1.log_ingestion_pb2 import IngestLogsRequest, IngestLogsResponse
 
 pytestmark = pytest.mark.e2e
@@ -19,7 +19,7 @@ METHOD = f"/{SERVICE_NAME}/IngestLogs"
 async def test_a_batch_sent_through_grpc_reaches_the_queue(
     platform: str, channel: AbstractChannel
 ) -> None:
-    queue = await channel.declare_queue(QUEUE_NAME, passive=True)
+    queue = await channel.declare_queue(LOGS.queue_name, passive=True)
     await queue.purge()
     request = make_request(make_entry(), make_entry(level="VERBOSE"), make_entry())
 

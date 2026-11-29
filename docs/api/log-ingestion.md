@@ -2,11 +2,13 @@
 
 This document describes the gRPC API that applications use to send logs, and the message that the platform publishes to the broker. It is for the developers of the applications that send logs and of the services that consume them.
 
-The specification is the [.proto file](log-ingestion-v1.proto). It is generated from the file in `proto/` by `scripts/generate-api-spec.sh`, and it is the source of truth of the contract. This page adds what the specification does not say: limits, errors and examples.
+The specification is the [.proto file of the logs](log-ingestion-v1.proto) and the [common messages](common-v1.proto) that it uses, such as `Sender`. They are copied from the files in `proto/` by `scripts/generate-api-spec.sh`, and they are the source of truth of the contract. This page adds what the specification does not say: limits, errors and examples.
 
 ## Method
 
 `observability.ingestion.v1.LogIngestionService/IngestLogs` receives one batch of logs from one application and answers with two counters.
+
+The platform will ingest other entities too. Each one will have its own service and its own `.proto` file in the same package, `observability.ingestion.v1`, served by the same server, and all of them will carry the same `Sender`. This document describes the logs.
 
 The server listens at the address in `APP_INGESTION_LISTEN_ADDRESS` and has no TLS: it is meant to be terminated by a proxy or a load balancer in front. The applications are not authenticated yet; see the [technical debt](../debt/authentication-of-log-ingestion.md).
 
@@ -14,9 +16,15 @@ The server listens at the address in `APP_INGESTION_LISTEN_ADDRESS` and has no T
 
 | Field | Meaning |
 |---|---|
-| `application`, `version`, `host` | Data of the sender, shared by the whole batch. They are not validated and can be empty. Their NUL characters are removed. |
-| `environment` | Where the application runs: `dev`, `int`, `uat` or `pro`. See [Environment](#environment). |
+| `sender` | The message `Sender`, with the data of the application that sends the batch, shared by the whole batch. A request without it is read as a `Sender` with every field empty. |
 | `logs` | The logs of the batch. At least one, and at most the configured maximum. |
+
+The message `Sender` has these fields, which every entity of the platform uses:
+
+| Field | Meaning |
+|---|---|
+| `application`, `version`, `host` | They are not validated and can be empty. Their NUL characters are removed. |
+| `environment` | Where the application runs: `dev`, `int`, `uat` or `pro`. See [Environment](#environment). |
 
 Each log has these fields:
 
@@ -128,6 +136,7 @@ from datetime import UTC, datetime
 
 import grpc
 
+from observability.ingestion.v1.common_pb2 import Sender
 from observability.ingestion.v1.log_ingestion_pb2 import (
     IngestLogsRequest,
     IngestLogsResponse,
@@ -138,7 +147,8 @@ from observability.ingestion.v1.log_ingestion_pb2 import (
 async def send(address: str) -> IngestLogsResponse:
     log = LogEntry(level="INFO", message="payment accepted")
     log.timestamp.FromDatetime(datetime.now(UTC))
-    request = IngestLogsRequest(application="billing", environment="pro", logs=[log])
+    sender = Sender(application="billing", environment="pro")
+    request = IngestLogsRequest(sender=sender, logs=[log])
     async with grpc.aio.insecure_channel(address) as channel:
         call = channel.unary_unary(
             "/observability.ingestion.v1.LogIngestionService/IngestLogs",

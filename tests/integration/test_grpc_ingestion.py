@@ -8,13 +8,18 @@ import pytest
 from fakes import InMemoryLogsPublisher
 from support import make_entry, make_request
 
-from observability.adapters.inbound.grpc.log_ingestion_server import SERVICE_NAME, create_server
-from observability.adapters.inbound.grpc.log_ingestion_servicer import LogIngestionServicer
+from observability.adapters.inbound.grpc.ingestion_server import create_server
+from observability.adapters.inbound.grpc.ingestion_service_binding import IngestionServiceBinding
+from observability.adapters.inbound.grpc.log_ingestion_servicer import (
+    SERVICE_NAME,
+    LogIngestionServicer,
+)
 from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
 from observability.adapters.outbound.discarded_logs.null_discarded_logs_service import (
     NullDiscardedLogsService,
 )
 from observability.application.commands.ingest_logs.ingest_logs_use_case import IngestLogsUseCase
+from observability.ingestion.v1.common_pb2 import Sender
 from observability.ingestion.v1.log_ingestion_pb2 import (
     IngestLogsRequest,
     IngestLogsResponse,
@@ -38,7 +43,7 @@ async def serve(
 ) -> AsyncIterator[Ingestion]:
     use_case = IngestLogsUseCase(publisher, NullDiscardedLogsService(), max_logs, 16384)
     resolver = OriginIpResolver(behind_proxy=False, header="x-forwarded-for", trusted_proxies=None)
-    server = create_server(LogIngestionServicer(use_case, resolver), max_request_bytes)
+    server = create_server([LogIngestionServicer(use_case, resolver).binding()], max_request_bytes)
     port = server.add_insecure_port("127.0.0.1:0")
     await server.start()
     async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
@@ -145,7 +150,8 @@ async def test_a_batch_with_nul_characters_is_published_without_them(
     entry = make_entry(message="pay\x00ment late")
     entry.attributes["order\x00Id"] = "12\x0034"
     request = IngestLogsRequest(
-        application="bill\x00ing", environment="pro", version="1.4.0", host="node-1", logs=[entry]
+        sender=Sender(application="bill\x00ing", environment="pro", version="1.4.0", host="node-1"),
+        logs=[entry],
     )
 
     response = await ingestion.call(request)
@@ -162,10 +168,57 @@ async def test_the_environment_is_published_normalized(
     ingestion: Ingestion, sent: str, expected: str
 ) -> None:
     request = IngestLogsRequest(
-        application="billing", environment=sent, version="1.4.0", host="node-1", logs=[make_entry()]
+        sender=Sender(application="billing", environment=sent, version="1.4.0", host="node-1"),
+        logs=[make_entry()],
     )
 
     response = await ingestion.call(request)
 
     assert (response.processed_count, response.failed_count) == (1, 0)
     assert ingestion.publisher.batches[0].context.environment == expected
+
+
+async def test_a_batch_without_sender_is_processed_with_an_empty_sender(
+    ingestion: Ingestion,
+) -> None:
+    response = await ingestion.call(IngestLogsRequest(logs=[make_entry()]))
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+    assert ingestion.publisher.batches[0].context.environment == "pro"
+    assert ingestion.publisher.batches[0].context.application == ""
+
+
+async def test_the_server_serves_the_call_of_every_binding() -> None:
+    """A second entity needs no change of the server: its binding is enough."""
+
+    async def count_the_logs(request: IngestLogsRequest, context: object) -> IngestLogsResponse:
+        return IngestLogsResponse(processed_count=len(request.logs), failed_count=0)
+
+    second = IngestionServiceBinding(
+        service_name="observability.ingestion.v1.SecondIngestionService",
+        rpc_name="IngestSeconds",
+        handler=count_the_logs,
+        request_class=IngestLogsRequest,
+        response_class=IngestLogsResponse,
+    )
+    use_case = IngestLogsUseCase(InMemoryLogsPublisher(), NullDiscardedLogsService(), 100, 16384)
+    resolver = OriginIpResolver(behind_proxy=False, header="x-forwarded-for", trusted_proxies=None)
+    bindings = [LogIngestionServicer(use_case, resolver).binding(), second]
+    server = create_server(bindings, 2 * 1024 * 1024)
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    try:
+        async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
+            for method in (
+                METHOD,
+                "/observability.ingestion.v1.SecondIngestionService/IngestSeconds",
+            ):
+                call = channel.unary_unary(
+                    method,
+                    request_serializer=IngestLogsRequest.SerializeToString,
+                    response_deserializer=IngestLogsResponse.FromString,
+                )
+                response = await call(make_request(make_entry(), make_entry()))
+                assert response.processed_count == 2
+    finally:
+        await server.stop(grace=None)

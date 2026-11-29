@@ -14,11 +14,9 @@ from conftest import PROVISIONER
 from fakes import InMemoryLogStore
 from support import MESSAGE_ID, make_message_body
 
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.common.messaging.rabbit_mq_topology import (
-    DEAD_LETTER_QUEUE_NAME,
     EXCHANGE_NAME,
-    QUEUE_NAME,
-    ROUTING_KEY,
     declare_topology,
 )
 from observability.adapters.common.messaging.topology_provisioner import provision_topology
@@ -27,7 +25,6 @@ from observability.adapters.inbound.workers.persist_logs_consumer import Persist
 from observability.adapters.inbound.workers.received_message_reader import ReceivedMessageReader
 from observability.adapters.inbound.workers.retry_queues import (
     declare_retry_queues,
-    retry_queue_name,
 )
 from observability.application.commands.persist_logs.persist_logs_use_case import (
     PersistLogsUseCase,
@@ -62,7 +59,7 @@ async def publish_to_the_queue(channel: AbstractChannel, body: bytes) -> None:
     exchange = await channel.get_exchange(EXCHANGE_NAME, ensure=False)
     await exchange.publish(
         Message(body, headers={"messageId": MESSAGE_ID}, delivery_mode=DeliveryMode.PERSISTENT),
-        routing_key=ROUTING_KEY,
+        routing_key=LOGS.routing_key,
     )
 
 
@@ -77,16 +74,19 @@ async def worker(
         await declare_retry_queues(declaring_channel, [RETRY_DELAY])
 
     await provision_topology(provisioning_url, declare)
-    for name in (QUEUE_NAME, DEAD_LETTER_QUEUE_NAME, retry_queue_name(RETRY_DELAY)):
+    for name in (LOGS.queue_name, LOGS.dead_letter_queue_name, LOGS.retry_queue_name(RETRY_DELAY)):
         await (await channel.declare_queue(name, passive=True)).purge()
     store = InMemoryLogStore()
     await execution_channel.set_qos(prefetch_count=5)
     consumer = PersistLogsConsumer(
-        queue=await execution_channel.get_queue(QUEUE_NAME, ensure=False),
+        queue=await execution_channel.get_queue(LOGS.queue_name, ensure=False),
         reader=ReceivedMessageReader(),
         use_case=PersistLogsUseCase(store.unit_of_work),
         failures=FailedMessageHandler(
-            await execution_channel.get_exchange(EXCHANGE_NAME, ensure=False), [RETRY_DELAY], 5
+            await execution_channel.get_exchange(EXCHANGE_NAME, ensure=False),
+            LOGS,
+            [RETRY_DELAY],
+            5,
         ),
     )
     await consumer.start()
@@ -103,7 +103,7 @@ async def test_execution_account_without_permission_to_create(
         return UUID(MESSAGE_ID) in worker.store.batches
 
     await until(stored)
-    await until(lambda: _is(messages_in(channel, QUEUE_NAME), 0))
+    await until(lambda: _is(messages_in(channel, LOGS.queue_name), 0))
 
 
 async def _is(awaitable: Awaitable[int], expected: int) -> bool:
@@ -121,7 +121,7 @@ async def test_the_database_is_back_when_the_message_returns(
         return UUID(MESSAGE_ID) in worker.store.batches
 
     await until(stored, seconds=30)
-    assert await messages_in(channel, DEAD_LETTER_QUEUE_NAME) == 0
+    assert await messages_in(channel, LOGS.dead_letter_queue_name) == 0
 
 
 async def test_a_message_that_always_fails_ends_in_the_dead_letter_queue(
@@ -131,7 +131,7 @@ async def test_a_message_that_always_fails_ends_in_the_dead_letter_queue(
 
     await publish_to_the_queue(channel, make_message_body())
 
-    await until(lambda: _is(messages_in(channel, DEAD_LETTER_QUEUE_NAME), 1), seconds=40)
+    await until(lambda: _is(messages_in(channel, LOGS.dead_letter_queue_name), 1), seconds=40)
     assert worker.store.batches == {}
 
 

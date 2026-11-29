@@ -6,12 +6,11 @@ from aio_pika import DeliveryMode, Message
 from aio_pika.abc import AbstractExchange, AbstractIncomingMessage
 from aio_pika.exceptions import AMQPError, ChannelInvalidStateError
 
-from observability.adapters.common.messaging.rabbit_mq_topology import DEAD_LETTER_ROUTING_KEY
+from observability.adapters.common.messaging.entity_topology import EntityTopology
 from observability.adapters.inbound.workers.failure_reason import FailureReason
 from observability.adapters.inbound.workers.message_not_handed_over_error import (
     MessageNotHandedOverError,
 )
-from observability.adapters.inbound.workers.retry_queues import retry_routing_key
 
 ATTEMPT_HEADER = "attempt"
 FAILURE_REASON_HEADER = "failureReason"
@@ -25,16 +24,22 @@ class FailedMessageHandler:
     """
 
     def __init__(
-        self, exchange: AbstractExchange, delays_seconds: Sequence[int], timeout_seconds: float
+        self,
+        exchange: AbstractExchange,
+        topology: EntityTopology,
+        delays_seconds: Sequence[int],
+        timeout_seconds: float,
     ) -> None:
         """Create the handler.
 
         Args:
             exchange: The exchange `ingestion`, on a channel with confirms and returns that raise.
+            topology: The entity whose messages the handler republishes, for its keys.
             delays_seconds: The delay of each retry; there are as many attempts as delays.
             timeout_seconds: How long to wait for the confirmation of the broker.
         """
         self._exchange = exchange
+        self._topology = topology
         self._delays_seconds = list(delays_seconds)
         self._timeout_seconds = timeout_seconds
 
@@ -48,7 +53,9 @@ class FailedMessageHandler:
         Raises:
             MessageNotHandedOverError: The broker did not confirm the republication.
         """
-        await self._republish(message, DEAD_LETTER_ROUTING_KEY, self._attempt(message), reason)
+        await self._republish(
+            message, self._topology.dead_letter_routing_key, self._attempt(message), reason
+        )
 
     async def retry(self, message: AbstractIncomingMessage, reason: FailureReason) -> None:
         """Send a message to the retry queue of its attempt, or to the dead-letter queue.
@@ -64,7 +71,7 @@ class FailedMessageHandler:
         if attempt >= len(self._delays_seconds):
             await self.dead_letter(message, FailureReason.RETRIES_EXHAUSTED)
             return
-        routing_key = retry_routing_key(self._delays_seconds[attempt])
+        routing_key = self._topology.retry_routing_key(self._delays_seconds[attempt])
         await self._republish(message, routing_key, attempt + 1, reason)
 
     @staticmethod

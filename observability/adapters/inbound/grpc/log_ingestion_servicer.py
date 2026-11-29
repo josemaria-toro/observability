@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import grpc
 from grpc.aio import ServicerContext
 
+from observability.adapters.inbound.grpc.ingestion_service_binding import IngestionServiceBinding
 from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
 from observability.application.commands.ingest_logs.ingest_log_entry_command import (
     IngestLogEntryCommand,
@@ -24,6 +25,8 @@ from observability.ingestion.v1.log_ingestion_pb2 import (
     LogEntry,
 )
 
+SERVICE_NAME = "observability.ingestion.v1.LogIngestionService"
+
 
 class LogIngestionServicer:
     """Translates gRPC calls into the command, and the errors of the use case into gRPC statuses."""
@@ -37,6 +40,20 @@ class LogIngestionServicer:
         """
         self._use_case = use_case
         self._origin_ip_resolver = origin_ip_resolver
+
+    def binding(self) -> IngestionServiceBinding:
+        """Return the call `IngestLogs` that the server registers.
+
+        Returns:
+            The service, the name of the call, its handler and its two messages.
+        """
+        return IngestionServiceBinding(
+            service_name=SERVICE_NAME,
+            rpc_name="IngestLogs",
+            handler=self.ingest_logs,
+            request_class=IngestLogsRequest,
+            response_class=IngestLogsResponse,
+        )
 
     async def ingest_logs(
         self,
@@ -60,11 +77,12 @@ class LogIngestionServicer:
             if isinstance(value, str)
         }
         command = IngestLogsCommand(
+            # A request without a sender reads as one with every field empty.
             context=ApplicationContextValueObject.create(
-                application=request.application,
-                environment=request.environment,
-                version=request.version,
-                host=request.host,
+                application=request.sender.application,
+                environment=request.sender.environment,
+                version=request.sender.version,
+                host=request.sender.host,
             ),
             origin_ip=self._origin_ip_resolver.resolve(context.peer(), metadata),
             logs=[self._to_command(entry) for entry in request.logs],

@@ -5,6 +5,8 @@ from aio_pika import DeliveryMode
 from aio_pika.exceptions import AMQPError
 from fakes import FakeIncomingMessage, RecordingExchange
 
+from observability.adapters.common.messaging.entities import LOGS
+from observability.adapters.common.messaging.entity_topology import EntityTopology
 from observability.adapters.inbound.workers.failed_message_handler import FailedMessageHandler
 from observability.adapters.inbound.workers.failure_reason import FailureReason
 from observability.adapters.inbound.workers.message_not_handed_over_error import (
@@ -15,7 +17,7 @@ DELAYS = [10, 60, 600]
 
 
 def make_handler(exchange: RecordingExchange) -> FailedMessageHandler:
-    return FailedMessageHandler(exchange, DELAYS, timeout_seconds=5)  # type: ignore[arg-type]
+    return FailedMessageHandler(exchange, LOGS, DELAYS, timeout_seconds=5)  # type: ignore[arg-type]
 
 
 async def retry(exchange: RecordingExchange, message: FakeIncomingMessage) -> None:
@@ -103,3 +105,21 @@ async def test_an_attempt_that_is_not_valid_counts_as_the_first(value: object) -
     await retry(exchange, FakeIncomingMessage(headers={"attempt": value}))
 
     assert exchange.published[0][1] == "logs.retry.10s"
+
+
+async def test_another_entity_uses_its_own_retry_and_dead_letter_keys() -> None:
+    exchange = RecordingExchange()
+    handler = FailedMessageHandler(
+        exchange,  # type: ignore[arg-type]
+        EntityTopology("errors"),
+        DELAYS,
+        timeout_seconds=5,
+    )
+
+    await handler.retry(FakeIncomingMessage(headers={}), FailureReason.STORAGE_UNAVAILABLE)  # type: ignore[arg-type]
+    await handler.dead_letter(FakeIncomingMessage(headers={}), FailureReason.UNREADABLE)  # type: ignore[arg-type]
+
+    assert [routing_key for _, routing_key, _ in exchange.published] == [
+        "errors.retry.10s",
+        "errors.dead",
+    ]

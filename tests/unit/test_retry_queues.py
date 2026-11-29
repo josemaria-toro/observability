@@ -2,9 +2,10 @@
 
 from typing import Any
 
+from observability.adapters.common.messaging.entities import LOGS
+from observability.adapters.common.messaging.entity_topology import EntityTopology
 from observability.adapters.inbound.workers.retry_queues import (
     declare_retry_queues,
-    retry_queue_name,
 )
 
 
@@ -63,4 +64,21 @@ async def test_a_repeated_delay_uses_the_same_queue() -> None:
 
 
 def test_the_delay_is_in_the_name_of_the_queue() -> None:
-    assert retry_queue_name(600) == "persist-logs-retry-600s"
+    assert LOGS.retry_queue_name(600) == "persist-logs-retry-600s"
+
+
+async def test_every_entity_has_its_own_retry_queues_that_return_to_its_own_queue() -> None:
+    channel = FakeChannel()
+    errors = EntityTopology("errors")
+
+    await declare_retry_queues(channel, [10], [LOGS, errors])  # type: ignore[arg-type]
+
+    assert set(channel.queues) == {"persist-logs-retry-10s", "persist-errors-retry-10s"}
+    assert channel.queues["persist-logs-retry-10s"]["arguments"]["x-dead-letter-routing-key"] == (
+        "logs.received"
+    )
+    assert (
+        channel.queues["persist-errors-retry-10s"]["arguments"]["x-dead-letter-routing-key"]
+        == "errors.received"
+    )
+    assert ("persist-errors-retry-10s", "ingestion:errors.retry.10s") in channel.bindings
