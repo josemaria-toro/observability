@@ -6,9 +6,9 @@ from aio_pika.exceptions import AMQPError
 from conftest import PROVISIONER
 from support import BILLING, make_log
 
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.common.messaging.rabbit_mq_topology import (
     EXCHANGE_NAME,
-    QUEUE_NAME,
     declare_topology,
 )
 from observability.adapters.common.messaging.topology_not_declared_error import (
@@ -26,11 +26,11 @@ async def test_execution_account_without_permission_to_create(
     provisioning_url: str, channel: AbstractChannel, execution_channel: AbstractChannel
 ) -> None:
     await provision_topology(provisioning_url, declare_topology)
-    queue = await channel.declare_queue(QUEUE_NAME, passive=True)
+    queue = await channel.declare_queue(LOGS.queue_name, passive=True)
     await queue.purge()
     exchange = await execution_channel.get_exchange(EXCHANGE_NAME, ensure=False)
 
-    await RabbitMqLogsPublisher(exchange, timeout_seconds=5).publish(
+    await RabbitMqLogsPublisher(exchange, LOGS, timeout_seconds=5).publish(
         BILLING, "198.51.100.20", [make_log()]
     )
 

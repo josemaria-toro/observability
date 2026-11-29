@@ -7,6 +7,7 @@ import signal
 from aio_pika import connect_robust
 from pydantic import ValidationError
 
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.common.messaging.rabbit_mq_topology import (
     EXCHANGE_NAME,
     declare_topology,
@@ -16,6 +17,7 @@ from observability.adapters.common.messaging.topology_not_declared_error import 
 )
 from observability.adapters.common.messaging.topology_provisioner import provision_topology
 from observability.adapters.inbound.grpc.ingestion_server import create_server
+from observability.adapters.inbound.grpc.ingestion_service_binding import IngestionServiceBinding
 from observability.adapters.inbound.grpc.log_ingestion_servicer import LogIngestionServicer
 from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
 from observability.adapters.outbound.discarded_logs.logging_discarded_logs_service import (
@@ -34,6 +36,23 @@ from observability.settings_error_message import describe_settings_error
 
 _logger = logging.getLogger(__name__)
 _SHUTDOWN_GRACE_SECONDS = 5
+
+
+def build_bindings(
+    use_case: IngestLogsUseCase, resolver: OriginIpResolver
+) -> dict[str, IngestionServiceBinding]:
+    """Build the call of every entity that the server serves, by the name of the entity.
+
+    Adding an entity is adding its call here, next to its value in `ENTITIES`.
+
+    Args:
+        use_case: The use case that ingests a batch of logs.
+        resolver: Resolves the IP address that a request came from.
+
+    Returns:
+        The call of each entity. Only logs are ingested for now.
+    """
+    return {LOGS.name: LogIngestionServicer(use_case, resolver).binding()}
 
 
 async def serve(settings: Settings) -> None:
@@ -57,7 +76,7 @@ async def serve(settings: Settings) -> None:
         else NullDiscardedLogsService()
     )
     use_case = IngestLogsUseCase(
-        publisher=RabbitMqLogsPublisher(exchange, settings.ingestion_publish_timeout_seconds),
+        publisher=RabbitMqLogsPublisher(exchange, LOGS, settings.ingestion_publish_timeout_seconds),
         discarded_logs=discarded_logs,
         max_logs_per_batch=settings.ingestion_max_logs_per_batch,
         max_log_bytes=settings.ingestion_max_log_bytes,
@@ -67,9 +86,9 @@ async def serve(settings: Settings) -> None:
         header=settings.ingestion_client_ip_header,
         trusted_proxies=settings.ingestion_trusted_proxies,
     )
-    # The server serves the call of every entity of this list. Only logs are ingested for now.
-    bindings = [LogIngestionServicer(use_case, resolver).binding()]
-    server = create_server(bindings, settings.ingestion_max_request_bytes)
+    server = create_server(
+        list(build_bindings(use_case, resolver).values()), settings.ingestion_max_request_bytes
+    )
     # The server has no TLS: it is meant to be terminated by a proxy or a load balancer in front.
     server.add_insecure_port(settings.ingestion_listen_address)
 

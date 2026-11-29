@@ -3,14 +3,16 @@
 import asyncio
 import logging
 import signal
+from collections.abc import Sequence
 
 from aio_pika import connect_robust
 from aio_pika.abc import AbstractChannel
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.common.messaging.rabbit_mq_topology import (
     EXCHANGE_NAME,
-    QUEUE_NAME,
     declare_topology,
 )
 from observability.adapters.common.messaging.topology_not_declared_error import (
@@ -37,6 +39,37 @@ from observability.worker_settings import WorkerSettings
 _logger = logging.getLogger(__name__)
 
 
+async def build_consumers(
+    channel: AbstractChannel,
+    session_factory: async_sessionmaker[AsyncSession],
+    delays: Sequence[int],
+    timeout_seconds: float,
+) -> dict[str, PersistLogsConsumer]:
+    """Build the consumer of every entity that the worker stores, by the name of the entity.
+
+    Adding an entity is adding its consumer here, next to its value in `ENTITIES`. The consumers
+    share the channel, so they share its prefetch, and the retry delays are the same for all.
+
+    Args:
+        channel: A channel of the execution account, with confirms and returns that raise.
+        session_factory: Creates the sessions of the database.
+        delays: The delay of each retry, in seconds.
+        timeout_seconds: How long to wait for the confirmation of a republication.
+
+    Returns:
+        The consumer of each entity. Only logs are stored for now.
+    """
+    exchange = await channel.get_exchange(EXCHANGE_NAME, ensure=False)
+    return {
+        LOGS.name: PersistLogsConsumer(
+            queue=await channel.get_queue(LOGS.queue_name, ensure=False),
+            reader=ReceivedMessageReader(),
+            use_case=PersistLogsUseCase(lambda: SqlAlchemyUnitOfWork(session_factory)),
+            failures=FailedMessageHandler(exchange, LOGS, delays, timeout_seconds),
+        )
+    }
+
+
 async def serve(settings: WorkerSettings) -> None:
     """Run the worker until it receives a termination signal.
 
@@ -58,15 +91,8 @@ async def serve(settings: WorkerSettings) -> None:
     await channel.set_qos(prefetch_count=prefetch)
     engine = create_database_engine(settings.database_url.get_secret_value(), pool_size=prefetch)
     session_factory = create_session_factory(engine)
-    consumer = PersistLogsConsumer(
-        queue=await channel.get_queue(QUEUE_NAME, ensure=False),
-        reader=ReceivedMessageReader(),
-        use_case=PersistLogsUseCase(lambda: SqlAlchemyUnitOfWork(session_factory)),
-        failures=FailedMessageHandler(
-            await channel.get_exchange(EXCHANGE_NAME, ensure=False),
-            delays,
-            settings.ingestion_publish_timeout_seconds,
-        ),
+    consumers = await build_consumers(
+        channel, session_factory, delays, settings.ingestion_publish_timeout_seconds
     )
 
     stop = asyncio.Event()
@@ -74,11 +100,13 @@ async def serve(settings: WorkerSettings) -> None:
     for signal_number in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signal_number, stop.set)
 
-    await consumer.start()
-    _logger.info("Worker consuming %s with %s attempts of retry", QUEUE_NAME, len(delays))
+    for consumer in consumers.values():
+        await consumer.start()
+    _logger.info("Worker consuming %s with %s attempts of retry", ", ".join(consumers), len(delays))
     await stop.wait()
     _logger.info("Termination signal: finishing the messages in progress")
-    await consumer.stop()
+    for consumer in consumers.values():
+        await consumer.stop()
     await engine.dispose()
     await connection.close()
 

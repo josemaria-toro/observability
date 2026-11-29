@@ -12,10 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from support import make_entry, make_request
 
-from observability.adapters.common.messaging.rabbit_mq_topology import (
-    DEAD_LETTER_QUEUE_NAME,
-    QUEUE_NAME,
-)
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.inbound.grpc.log_ingestion_servicer import SERVICE_NAME
 from observability.adapters.outbound.persistence.database_engine import create_database_engine
 from observability.ingestion.v1.common_pb2 import Sender
@@ -88,7 +85,7 @@ async def test_a_batch_with_nul_characters_is_stored_without_them(
     channel: AbstractChannel,
 ) -> None:
     # The broker is shared by the tests of the session: earlier ones may have left messages here.
-    dead_letters = await channel.declare_queue(DEAD_LETTER_QUEUE_NAME, passive=True)
+    dead_letters = await channel.declare_queue(LOGS.dead_letter_queue_name, passive=True)
     await dead_letters.purge()
     entry = make_entry(message="pay\x00ment late")
     entry.attributes["order\x00Id"] = "12\x0034"
@@ -119,7 +116,7 @@ async def test_an_environment_that_is_not_one_of_the_four_is_stored_as_pro(
     channel: AbstractChannel,
 ) -> None:
     # The broker is shared by the tests of the session: earlier ones may have left messages here.
-    dead_letters = await channel.declare_queue(DEAD_LETTER_QUEUE_NAME, passive=True)
+    dead_letters = await channel.declare_queue(LOGS.dead_letter_queue_name, passive=True)
     await dead_letters.purge()
     request = IngestLogsRequest(
         sender=Sender(
@@ -160,7 +157,7 @@ async def test_termination_signal_while_processing(
 
     async def every_message_is_accounted_for() -> bool:
         stored = await scalar(migrator, "SELECT count(*) FROM log_batches")
-        queue = await channel.declare_queue(QUEUE_NAME, passive=True)
+        queue = await channel.declare_queue(LOGS.queue_name, passive=True)
         return stored + int((await queue.declare()).message_count) == batches
 
     # A message is either stored or still in the queue: the worker finished what it had started.

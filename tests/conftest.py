@@ -18,7 +18,7 @@ from aio_pika.abc import AbstractChannel, AbstractRobustConnection
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-from observability.adapters.common.messaging.rabbit_mq_topology import QUEUE_NAME
+from observability.adapters.common.messaging.entities import LOGS
 
 DEFINITIONS = Path(__file__).parents[1] / "deploy" / "rabbitmq" / "definitions.json"
 DEFINITIONS_IN_CONTAINER = "/etc/rabbitmq/definitions.json"
@@ -287,7 +287,7 @@ async def worker(
     try:
         async with asyncio.timeout(60):
             while True:
-                queue = await channel.declare_queue(QUEUE_NAME, passive=True)
+                queue = await channel.declare_queue(LOGS.queue_name, passive=True)
                 # A known queue comes with the count of its first declaration: ask again.
                 if (await queue.declare()).consumer_count >= 1:
                     break

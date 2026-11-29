@@ -14,6 +14,7 @@ from fakes import (
 )
 from support import MESSAGE_ID, make_message_body
 
+from observability.adapters.common.messaging.entities import LOGS
 from observability.adapters.inbound.workers.failed_message_handler import FailedMessageHandler
 from observability.adapters.inbound.workers.persist_logs_consumer import PersistLogsConsumer
 from observability.adapters.inbound.workers.received_message_reader import ReceivedMessageReader
@@ -35,7 +36,7 @@ class Worker:
             queue=self.queue,  # type: ignore[arg-type]
             reader=ReceivedMessageReader(),
             use_case=PersistLogsUseCase(store.unit_of_work),
-            failures=FailedMessageHandler(exchange, [10, 60, 600], 5),  # type: ignore[arg-type]
+            failures=FailedMessageHandler(exchange, LOGS, [10, 60, 600], 5),  # type: ignore[arg-type]
             handover_pause_seconds=0,
         )
 
