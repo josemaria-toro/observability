@@ -2,7 +2,12 @@
 
 import json
 from datetime import UTC, datetime
+from ipaddress import ip_address
 from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from observability.adapters.common.messaging.logs_received_message import LogsReceivedMessage
 from observability.domain.value_objects.application_context_value_object import (
@@ -55,3 +60,41 @@ def make_message_body(**changes: Any) -> bytes:
     )
     content.update(changes)
     return json.dumps(content).encode()
+
+
+NOW = datetime(2026, 11, 29, 3, 0, tzinfo=UTC)
+
+
+async def seed(
+    engine: AsyncEngine,
+    stored: datetime,
+    logs: int = 1,
+    moment: datetime = NOW,
+) -> UUID:
+    """Store a batch and its logs as the worker does: all with the same `created_at`."""
+    batch_id = uuid4()
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO log_batches (id, total_logs, created_at, updated_at) "
+                "VALUES (:id, :total, :stored, :stored)"
+            ),
+            {"id": batch_id, "total": logs, "stored": stored},
+        )
+        for _ in range(logs):
+            await connection.execute(
+                text(
+                    "INSERT INTO logs (id, created_at, updated_at, batch_id, application, "
+                    "environment, version, host, origin_ip, timestamp, level, message, attributes) "
+                    "VALUES (:id, :stored, :stored, :batch, 'billing', 'prod', '1.0', 'node-1', "
+                    ":ip, :moment, 'INFO', 'a message', '{}')"
+                ),
+                {
+                    "id": uuid4(),
+                    "stored": stored,
+                    "batch": batch_id,
+                    "ip": ip_address("198.51.100.20"),
+                    "moment": moment,
+                },
+            )
+    return batch_id

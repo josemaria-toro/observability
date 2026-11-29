@@ -6,7 +6,7 @@ This document explains how the observability platform is built and why. It is fo
 
 The platform lets applications register logs, errors, metrics, requests, dependencies on other systems and page views, and lets people monitor what happens in those applications through a portal.
 
-**Scope today.** The ingestion and the storage of logs exist. An application sends a batch of logs through gRPC, the platform validates it and publishes the valid logs to a messaging broker, and a worker stores them in PostgreSQL. The query API and the portal are planned and are drawn with dashed lines.
+**Scope today.** The ingestion, the storage and the retention of logs exist. An application sends a batch of logs through gRPC, the platform validates it and publishes the valid logs to a messaging broker, and a worker stores them in PostgreSQL. A command that a scheduler runs every day deletes the data that exceeded the retention. The query API and the portal are planned and are drawn with dashed lines.
 
 **Constraints.**
 
@@ -19,6 +19,7 @@ The platform lets applications register logs, errors, metrics, requests, depende
 - The log ingestion API is exposed only through gRPC, as an exception to the Python guide: [ADR-0001](../adr/0001-use-grpc-for-log-ingestion.md). The portal keeps using FastAPI.
 - The broker is RabbitMQ with `aio-pika`, and the database is PostgreSQL with SQLAlchemy, `asyncpg` and Alembic, as the Python guide fixes.
 - A message is stored, retried or kept in a dead-letter queue, and it is acknowledged only after one of them, so none is lost. The storage is idempotent: the identifier of the batch is the `messageId` of its message.
+- The retention is a command that runs once and ends, started every day by an external scheduler, so the platform has no scheduler of its own. It counts the retention from the moment the platform stored the data, and it deletes by batches.
 - The applications are not authenticated yet. It is registered as [technical debt](../debt/authentication-of-log-ingestion.md).
 
 ## Context
@@ -55,6 +56,8 @@ flowchart LR
     queue["Queues<br/>persist-logs<br/>persist-logs-retry-Ns<br/>persist-logs-dlq"]
     worker["Worker<br/>(Python)"]
     database[("PostgreSQL<br/>log_batches, logs")]
+    scheduler["Scheduler<br/>(cron, CronJob)"]
+    retention["Retention<br/>(Python, runs once)"]
     portal["Portal<br/>(planned)"]
 
     apps -- "gRPC IngestLogs" --> api
@@ -63,10 +66,14 @@ flowchart LR
     queue -- "consumes" --> worker
     worker -- "inserts" --> database
     worker -- "retry or dead letter" --> broker
+    scheduler -- "starts every day" --> retention
+    retention -- "deletes what exceeded<br/>the retention" --> database
     portal -. "reads" .-> database
 ```
 
 The ingestion API answers only after the broker has confirmed the message, so an accepted batch is not lost. The worker takes the messages of `persist-logs`, stores each one in one transaction and acknowledges it. A message that fails for a reason that can pass goes to a retry queue and returns to `persist-logs` after its delay, and one that cannot be stored goes to the dead-letter queue.
+
+The retention is a third process. It needs the database and no broker, it runs with a database account of its own that can only delete, and it ends when it has deleted everything that is due. The platform does not start it: the operator schedules it, as [the use case that deletes the expired data](../use-cases/delete-expired-data.md) explains.
 
 The topology has two origins. `deploy/rabbitmq/definitions.json` creates the virtual host, the exchange, `persist-logs` and the dead-letter queue, and the processes declare the same objects again. The retry queues depend on the configuration, so only the worker creates them. Both processes declare at startup with a provisioning account and then run with an execution account that cannot create anything.
 
@@ -192,8 +199,9 @@ A batch is the record of a message, and its `id` is the `messageId`, so insertin
 | Primary key `(id, created_at)` | `logs` | Identity and partitioning |
 | `(application, environment, timestamp)` | `logs` | The logs of an application and environment in a period |
 | `(trace_id, timestamp)`, only for logs with a trace | `logs` | Rebuilding a trace |
+| `(created_at)` | `logs` and `log_batches` | The deletion of the data that exceeded the retention, which goes from the oldest row |
 
-Nothing else is indexed because there is no query yet: the next indexes will come with the queries that need them. The worker has permission only to insert into the two tables, and the migrations run with another account that owns them.
+Nothing else is indexed because there is no query yet: the next indexes will come with the queries that need them. The `created_at` index is a B-tree and not a block range index, because the rows that the deletion frees are reused by new rows, and the physical order would stop following the date. There are three accounts: the worker has permission only to insert into the two tables, the retention can only delete and read the columns that it filters by, and the migrations run with another account that owns the tables.
 
 ## Domain core
 
@@ -292,3 +300,29 @@ sequenceDiagram
 ```
 
 The message is acknowledged only after one of the three ends. If the worker stops before that, the broker delivers the message again, and the idempotent storage makes the second delivery harmless. How the worker is used is in [the use case that persists logs](../use-cases/persist-logs.md).
+
+## Deleting the expired data
+
+The diagram shows what the retention does in one run.
+
+```mermaid
+---
+title: Deletion of the data that exceeded the retention
+---
+sequenceDiagram
+    participant Scheduler as Scheduler
+    participant Command as Retention
+    participant DB as PostgreSQL
+
+    Scheduler->>Command: starts the command
+    Command->>Command: cutoff = now minus the retention days
+    loop until a batch deletes fewer rows than its size
+        Command->>DB: delete the oldest logs before the cutoff, and commit
+    end
+    loop until a batch deletes fewer rows than its size
+        Command->>DB: delete the oldest batches before the cutoff, and commit
+    end
+    Command-->>Scheduler: exit code 0 and one entry of the log with the rows deleted
+```
+
+The cutoff is taken once, so a long run does not move it. Each batch is a transaction of its own: if the database fails in the middle, what was deleted stays deleted, the command ends with the exit code 1, and the next run continues. The logs go first because they refer to their batch. How to schedule it and what it needs is in [the use case that deletes the expired data](../use-cases/delete-expired-data.md).

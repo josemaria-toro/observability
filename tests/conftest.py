@@ -26,6 +26,8 @@ VIRTUAL_HOST = "observability"
 ROOT = Path(__file__).parents[1]
 GRANTS = ROOT / "deploy" / "postgres" / "grants.sql"
 GRANTS_IN_CONTAINER = "/grants.sql"
+RETENTION_GRANTS = ROOT / "deploy" / "postgres" / "retention_grants.sql"
+RETENTION_GRANTS_IN_CONTAINER = "/retention_grants.sql"
 DATABASE_NAME = "observability"
 
 
@@ -134,6 +136,7 @@ async def execution_channel(execution_url: str) -> AsyncIterator[AbstractChannel
 MIGRATOR = BrokerAccount("migrator", "migrator-test-only")
 WORKER = BrokerAccount("worker", "worker-test-only")
 UNGRANTED = BrokerAccount("ungranted", "ungranted-test-only")
+RETENTION = BrokerAccount("retention", "retention-test-only")
 ADMINISTRATOR_PASSWORD = "administrator-test-only"  # noqa: S105 - exists only in the test container
 
 
@@ -173,18 +176,19 @@ def _wait_for_the_server(container: DockerContainer, seconds: float = 60) -> Non
 def database() -> Iterator[Database]:
     """Start PostgreSQL, apply the migrations as the migration account, and then the grants.
 
-    The migration account owns the tables. The `worker` role receives only the grants of the file,
-    and the `ungranted` role never receives any.
+    The migration account owns the tables. The `worker` role receives only the grants of its file,
+    the `retention` role only the ones of its own, and the `ungranted` role never receives any.
     """
     container = (
         DockerContainer("postgres:17")
         .with_exposed_ports(5432)
         .with_env("POSTGRES_PASSWORD", ADMINISTRATOR_PASSWORD)
         .with_volume_mapping(GRANTS, GRANTS_IN_CONTAINER, "ro")
+        .with_volume_mapping(RETENTION_GRANTS, RETENTION_GRANTS_IN_CONTAINER, "ro")
     )
     with container:
         _wait_for_the_server(container)
-        for account in (MIGRATOR, WORKER, UNGRANTED):
+        for account in (MIGRATOR, WORKER, UNGRANTED, RETENTION):
             _psql(
                 container,
                 "postgres",
@@ -203,6 +207,16 @@ def database() -> Iterator[Database]:
             f"execution_role={WORKER.user}",
             "-f",
             GRANTS_IN_CONTAINER,
+        )
+        _psql(
+            container,
+            MIGRATOR.user,
+            "-d",
+            DATABASE_NAME,
+            "-v",
+            f"retention_role={RETENTION.user}",
+            "-f",
+            RETENTION_GRANTS_IN_CONTAINER,
         )
         yield found
 

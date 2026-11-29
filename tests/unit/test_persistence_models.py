@@ -40,6 +40,7 @@ def test_the_indexes_of_the_logs() -> None:
     indexes = {index.name: index for index in LogModel.__table__.indexes}
 
     assert set(indexes) == {
+        "ix_logs_created_at",
         "ix_logs_application_environment_timestamp",
         "ix_logs_trace_id_timestamp",
     }
@@ -54,8 +55,17 @@ def test_the_indexes_of_the_logs() -> None:
     assert "WHERE trace_id IS NOT NULL" in partial
 
 
-def test_the_batches_have_no_index_besides_their_key() -> None:
-    assert list(LogBatchModel.__table__.indexes) == []
+def test_the_moment_of_storage_is_indexed_to_delete_by_age() -> None:
+    for model, name in (
+        (LogModel, "ix_logs_created_at"),
+        (LogBatchModel, "ix_log_batches_created_at"),
+    ):
+        (index,) = (i for i in model.__table__.indexes if i.name == name)
+        assert [c.name for c in index.columns] == ["created_at"]
+
+
+def test_the_batches_have_no_other_index_besides_their_key() -> None:
+    assert [i.name for i in LogBatchModel.__table__.indexes] == ["ix_log_batches_created_at"]
 
 
 def test_the_logs_refer_to_their_batch() -> None:

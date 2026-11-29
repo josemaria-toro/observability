@@ -2,10 +2,12 @@
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from observability.application.errors.logs_not_published_error import LogsNotPublishedError
+from observability.application.errors.storage_unavailable_error import StorageUnavailableError
 from observability.domain.enums.discard_reason import DiscardReason
 from observability.domain.value_objects.application_context_value_object import (
     ApplicationContextValueObject,
@@ -174,3 +176,28 @@ class FakeQueue:
 
     async def cancel(self, tag: str) -> None:
         self.cancelled.append(tag)
+
+
+class InMemoryExpiredData:
+    """The moments of storage of the logs and the batches, with an optional failure to inject."""
+
+    def __init__(self, logs: Sequence[datetime] = (), batches: Sequence[datetime] = ()) -> None:
+        self.logs = list(logs)
+        self.batches = list(batches)
+        self.calls: list[tuple[str, datetime, int]] = []
+        self.fail_on_call: int | None = None
+
+    async def delete_logs_before(self, cutoff: datetime, limit: int) -> int:
+        return self._delete("logs", self.logs, cutoff, limit)
+
+    async def delete_batches_before(self, cutoff: datetime, limit: int) -> int:
+        return self._delete("batches", self.batches, cutoff, limit)
+
+    def _delete(self, table: str, moments: list[datetime], cutoff: datetime, limit: int) -> int:
+        self.calls.append((table, cutoff, limit))
+        if self.fail_on_call == len(self.calls):
+            raise StorageUnavailableError("down")
+        due = sorted(moment for moment in moments if moment < cutoff)[:limit]
+        for moment in due:
+            moments.remove(moment)
+        return len(due)

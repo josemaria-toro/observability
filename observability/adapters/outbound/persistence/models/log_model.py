@@ -22,6 +22,7 @@ class LogModel(DatabaseModel):
 
     __tablename__ = "logs"
     __table_args__ = (
+        Index("ix_logs_created_at", "created_at"),
         Index(
             "ix_logs_application_environment_timestamp", "application", "environment", "timestamp"
         ),

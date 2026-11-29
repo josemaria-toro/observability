@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime
+from sqlalchemy import CheckConstraint, DateTime, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from observability.adapters.outbound.persistence.models.database_model import DatabaseModel
@@ -13,7 +13,10 @@ class LogBatchModel(DatabaseModel):
     """A batch of logs. Its identifier is the `messageId` of the message that carried it."""
 
     __tablename__ = "log_batches"
-    __table_args__ = (CheckConstraint("total_logs >= 1", name="total_logs_positive"),)
+    __table_args__ = (
+        CheckConstraint("total_logs >= 1", name="total_logs_positive"),
+        Index("ix_log_batches_created_at", "created_at"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     total_logs: Mapped[int]
