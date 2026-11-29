@@ -15,7 +15,7 @@ from observability.adapters.common.messaging.topology_not_declared_error import 
     TopologyNotDeclaredError,
 )
 from observability.adapters.common.messaging.topology_provisioner import provision_topology
-from observability.adapters.inbound.grpc.log_ingestion_server import create_server
+from observability.adapters.inbound.grpc.ingestion_server import create_server
 from observability.adapters.inbound.grpc.log_ingestion_servicer import LogIngestionServicer
 from observability.adapters.inbound.grpc.origin_ip_resolver import OriginIpResolver
 from observability.adapters.outbound.discarded_logs.logging_discarded_logs_service import (
@@ -67,9 +67,9 @@ async def serve(settings: Settings) -> None:
         header=settings.ingestion_client_ip_header,
         trusted_proxies=settings.ingestion_trusted_proxies,
     )
-    server = create_server(
-        LogIngestionServicer(use_case, resolver), settings.ingestion_max_request_bytes
-    )
+    # The server serves the call of every entity of this list. Only logs are ingested for now.
+    bindings = [LogIngestionServicer(use_case, resolver).binding()]
+    server = create_server(bindings, settings.ingestion_max_request_bytes)
     # The server has no TLS: it is meant to be terminated by a proxy or a load balancer in front.
     server.add_insecure_port(settings.ingestion_listen_address)
 

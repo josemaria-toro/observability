@@ -8,7 +8,7 @@ from aio_pika.abc import AbstractChannel
 from support import make_entry, make_request
 
 from observability.adapters.common.messaging.rabbit_mq_topology import QUEUE_NAME
-from observability.adapters.inbound.grpc.log_ingestion_server import SERVICE_NAME
+from observability.adapters.inbound.grpc.log_ingestion_servicer import SERVICE_NAME
 from observability.ingestion.v1.log_ingestion_pb2 import IngestLogsRequest, IngestLogsResponse
 
 pytestmark = pytest.mark.e2e

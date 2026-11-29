@@ -7,6 +7,7 @@ syntax = "proto3";
 package observability.ingestion.v1;
 
 import "google/protobuf/timestamp.proto";
+import "observability/ingestion/v1/common.proto";
 
 // Receives batches of logs from the applications.
 service LogIngestionService {
@@ -22,14 +23,11 @@ service LogIngestionService {
 
 // A batch of logs from one application.
 message IngestLogsRequest {
-  // Data of the sender, shared by every log of the batch. It is not validated.
-  string application = 1;
-  string environment = 2;
-  string version = 3;
-  string host = 4;
+  // The application that sends the batch, shared by every log of the batch. It is not validated.
+  Sender sender = 1;
 
   // The logs of the batch. There must be at least one, and at most the configured maximum (100 at most).
-  repeated LogEntry logs = 5;
+  repeated LogEntry logs = 2;
 }
 
 // One log.

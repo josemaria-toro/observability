@@ -1,6 +1,7 @@
 import datetime
 
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
+from observability.ingestion.v1 import common_pb2 as _common_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
@@ -10,18 +11,12 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class IngestLogsRequest(_message.Message):
-    __slots__ = ("application", "environment", "version", "host", "logs")
-    APPLICATION_FIELD_NUMBER: _ClassVar[int]
-    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
-    VERSION_FIELD_NUMBER: _ClassVar[int]
-    HOST_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("sender", "logs")
+    SENDER_FIELD_NUMBER: _ClassVar[int]
     LOGS_FIELD_NUMBER: _ClassVar[int]
-    application: str
-    environment: str
-    version: str
-    host: str
+    sender: _common_pb2.Sender
     logs: _containers.RepeatedCompositeFieldContainer[LogEntry]
-    def __init__(self, application: _Optional[str] = ..., environment: _Optional[str] = ..., version: _Optional[str] = ..., host: _Optional[str] = ..., logs: _Optional[_Iterable[_Union[LogEntry, _Mapping]]] = ...) -> None: ...
+    def __init__(self, sender: _Optional[_Union[_common_pb2.Sender, _Mapping]] = ..., logs: _Optional[_Iterable[_Union[LogEntry, _Mapping]]] = ...) -> None: ...
 
 class LogEntry(_message.Message):
     __slots__ = ("timestamp", "level", "message", "trace_id", "span_id", "parent_span_id", "attributes")

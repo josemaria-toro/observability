@@ -13,6 +13,7 @@ from observability.application.commands.ingest_logs.ingest_logs_use_case import 
 from observability.domain.value_objects.application_context_value_object import (
     ApplicationContextValueObject,
 )
+from observability.ingestion.v1.common_pb2 import Sender
 from observability.ingestion.v1.log_ingestion_pb2 import IngestLogsRequest, LogEntry
 
 
@@ -53,7 +54,8 @@ def make_servicer(
 
 def make_request(*entries: LogEntry) -> IngestLogsRequest:
     return IngestLogsRequest(
-        application="billing", environment="pro", version="1.4.0", host="node-1", logs=entries
+        sender=Sender(application="billing", environment="pro", version="1.4.0", host="node-1"),
+        logs=entries,
     )
 
 
@@ -76,13 +78,34 @@ async def test_a_batch_is_published_with_its_application_data_and_the_origin_ip(
     assert batch.origin_ip == "198.51.100.20"
 
 
+async def test_the_sender_travels_in_its_own_message() -> None:
+    publisher = InMemoryLogsPublisher()
+    sender = Sender(application="billing", environment="uat", version="1.4.0", host="node-1")
+    request = IngestLogsRequest(sender=sender, logs=[make_entry()])
+
+    await call(make_servicer(publisher), request, FakeContext())
+
+    assert publisher.batches[0].context == ApplicationContextValueObject(
+        "billing", "uat", "1.4.0", "node-1"
+    )
+
+
+async def test_batch_without_sender() -> None:
+    publisher = InMemoryLogsPublisher()
+    request = IngestLogsRequest(logs=[make_entry()])
+
+    response = await call(make_servicer(publisher), request, FakeContext())
+
+    assert (response.processed_count, response.failed_count) == (1, 0)
+    assert publisher.batches[0].context == ApplicationContextValueObject("", "pro", "", "")
+
+
 async def test_the_nul_characters_do_not_reach_the_use_case() -> None:
     publisher = InMemoryLogsPublisher()
     request = IngestLogsRequest(
-        application="bill\x00ing",
-        environment="pr\x00o",
-        version="1.4\x00.0",
-        host="no\x00de-1",
+        sender=Sender(
+            application="bill\x00ing", environment="pr\x00o", version="1.4\x00.0", host="no\x00de-1"
+        ),
         logs=[make_entry(message="pay\x00ment")],
     )
 
@@ -101,7 +124,8 @@ async def test_the_environment_that_reaches_the_use_case_is_normalized(
 ) -> None:
     publisher = InMemoryLogsPublisher()
     request = IngestLogsRequest(
-        application="billing", environment=sent, version="1.4.0", host="node-1", logs=[make_entry()]
+        sender=Sender(application="billing", environment=sent, version="1.4.0", host="node-1"),
+        logs=[make_entry()],
     )
 
     response = await call(make_servicer(publisher), request, FakeContext())

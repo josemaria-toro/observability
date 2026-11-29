@@ -16,8 +16,9 @@ from observability.adapters.common.messaging.rabbit_mq_topology import (
     DEAD_LETTER_QUEUE_NAME,
     QUEUE_NAME,
 )
-from observability.adapters.inbound.grpc.log_ingestion_server import SERVICE_NAME
+from observability.adapters.inbound.grpc.log_ingestion_servicer import SERVICE_NAME
 from observability.adapters.outbound.persistence.database_engine import create_database_engine
+from observability.ingestion.v1.common_pb2 import Sender
 from observability.ingestion.v1.log_ingestion_pb2 import (
     IngestLogsRequest,
     IngestLogsResponse,
@@ -92,7 +93,8 @@ async def test_a_batch_with_nul_characters_is_stored_without_them(
     entry = make_entry(message="pay\x00ment late")
     entry.attributes["order\x00Id"] = "12\x0034"
     request = IngestLogsRequest(
-        application="bill\x00ing", environment="pro", version="1.4.0", host="node-1", logs=[entry]
+        sender=Sender(application="bill\x00ing", environment="pro", version="1.4.0", host="node-1"),
+        logs=[entry],
     )
 
     response = await send(platform, request)
@@ -120,10 +122,9 @@ async def test_an_environment_that_is_not_one_of_the_four_is_stored_as_pro(
     dead_letters = await channel.declare_queue(DEAD_LETTER_QUEUE_NAME, passive=True)
     await dead_letters.purge()
     request = IngestLogsRequest(
-        application="billing",
-        environment=" Staging ",
-        version="1.4.0",
-        host="node-1",
+        sender=Sender(
+            application="billing", environment=" Staging ", version="1.4.0", host="node-1"
+        ),
         logs=[make_entry()],
     )
 
